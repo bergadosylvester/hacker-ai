@@ -1,5 +1,5 @@
 import { analyzePublicWebsite, analyzeSavedPublicPage } from "./bombai-public-analysis.mjs";
-import { PublicNetworkError, PublicResourceError } from "./bombai-public-fetch.mjs";
+import { PublicNetworkError, PublicResourceError, privateTargetsAllowed } from "./bombai-public-fetch.mjs";
 import { RECONSTRUCTION_MODEL, ReconstructionError, reconstructWebsite } from "./bombai-reconstruction.mjs";
 import http from "node:http";
 import { StringDecoder } from "node:string_decoder";
@@ -34,7 +34,16 @@ export function createAnalyzerServer({
       return;
     }
     if (req.url === "/health" && req.method === "GET") {
-      send(200, { ok: true, mode: "live-public-html-css", reconstruction_model: RECONSTRUCTION_MODEL, busy });
+      send(200, {
+        ok: true,
+        mode: "live-public-html-css",
+        reconstruction_model: RECONSTRUCTION_MODEL,
+        // Operator target override (SSRF guard relaxation). OFF by default; the
+        // operator turns it on to assess private/local/any-port targets they are
+        // authorized to test (BOMBAI_ALLOW_PRIVATE_TARGETS).
+        allow_private_targets: privateTargetsAllowed(),
+        busy,
+      });
       return;
     }
     if (req.url !== "/api/bombai/public-analysis" || req.method !== "POST") {

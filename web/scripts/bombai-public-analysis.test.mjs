@@ -9,10 +9,12 @@ import {
   canonicalRedirectAllowed,
   fetchPublicResource,
   isPublicIPv4,
+  privateTargetsAllowed,
   PublicNetworkError,
   PublicResourceError,
   publicURL,
   resolvePublicIPv4,
+  setPrivateTargetsAllowed,
 } from "./bombai-public-fetch.mjs";
 import { fixtureResource, SITE_HTML } from "./fixtures/bombai-public-fixture.mjs";
 import assert from "node:assert/strict";
@@ -231,6 +233,29 @@ test("private, reserved, encoded loopback, unusual ports and credential URLs are
       ]),
     /local or reserved/,
   );
+});
+
+test("the operator target override, off by default, admits authorized private/local/any-port targets", async () => {
+  // Default stays public-only: private, loopback and non-80/443 targets are refused.
+  assert.equal(privateTargetsAllowed(), false);
+  assert.throws(() => publicURL("http://127.0.0.1:8100/"), /public HTTP\(S\) URL/);
+  assert.throws(() => publicURL("http://localhost/"), /publicly reachable/);
+  try {
+    // Operator turns the override on (gated; here via the runtime setter).
+    assert.equal(setPrivateTargetsAllowed(true), true);
+    assert.equal(publicURL("http://127.0.0.1:8100/").href, "http://127.0.0.1:8100/");
+    assert.equal(publicURL("http://host.docker.internal:8100/").href, "http://host.docker.internal:8100/");
+    // A private resolved address is pinned rather than rejected.
+    assert.equal(await resolvePublicIPv4("192.168.65.2"), "192.168.65.2");
+    assert.equal(
+      await resolvePublicIPv4("host.docker.internal", async () => [{ address: "192.168.65.254", family: 4 }]),
+      "192.168.65.254",
+    );
+  } finally {
+    // Clearing the runtime override restores the public-only default.
+    assert.equal(setPrivateTargetsAllowed(null), false);
+  }
+  assert.throws(() => publicURL("http://127.0.0.1:8100/"), /public HTTP\(S\) URL/);
 });
 
 test("the transport gets the validated address and rechecks DNS on redirects", async () => {
