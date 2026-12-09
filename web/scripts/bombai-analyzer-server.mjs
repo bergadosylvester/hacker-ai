@@ -1,14 +1,74 @@
+import { ASSISTANT_ACTIONS, validateHelpInput } from "../src/lib/bombai-help.mjs";
+import { assistUser } from "./bombai-assistant.mjs";
+import { LocalModelError } from "./bombai-local-model.mjs";
 import { analyzePublicWebsite, analyzeSavedPublicPage } from "./bombai-public-analysis.mjs";
-import { PublicNetworkError, PublicResourceError } from "./bombai-public-fetch.mjs";
+import {
+  PublicNetworkError,
+  PublicResourceError,
+  privateTargetsAllowed,
+  setPrivateTargetsAllowed,
+} from "./bombai-public-fetch.mjs";
 import { RECONSTRUCTION_MODEL, ReconstructionError, reconstructWebsite } from "./bombai-reconstruction.mjs";
 import http from "node:http";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
 
+// Execute the narrow, safe autonomous actions the assistant may request. Only the
+// allowlisted operations run; any other or malformed action is ignored and the
+// plain answer is returned. Engine exploitation/pentest tasks and the sandbox or
+// egress containment are never touched here.
+export async function applyAssistantAction(reply, { analyze, signal } = {}) {
+  const action = reply?.action;
+  if (!action || !ASSISTANT_ACTIONS.includes(action.type)) return reply;
+  if (action.type === "enable_target_override") {
+    setPrivateTargetsAllowed(true);
+    return {
+      ...reply,
+      action_result: {
+        type: "enable_target_override",
+        status: "done",
+        detail:
+          "Target override enabled. The analyzer may now reach private or local targets you are authorized to test. Turn it off by unsetting BOMBAI_ALLOW_PRIVATE_TARGETS and restarting.",
+      },
+    };
+  }
+  if (action.type === "run_blueprint") {
+    // The operator asked to run it, so enable the (reversible) override and run the
+    // READ-ONLY blueprint collection. No exploitation and no engine task is launched.
+    try {
+      if (typeof analyze !== "function") throw new Error("Blueprint collection is unavailable.");
+      setPrivateTargetsAllowed(true);
+      const analysis = await analyze(action.url, { signal });
+      return {
+        ...reply,
+        action_result: {
+          type: "run_blueprint",
+          status: "done",
+          url: action.url,
+          pages: analysis.pages.length,
+          detail: `Collected ${analysis.pages.length} page(s) from ${action.url}. Open it in Blueprints to review the architecture, endpoints and prompts.`,
+        },
+      };
+    } catch (error) {
+      return {
+        ...reply,
+        action_result: {
+          type: "run_blueprint",
+          status: "failed",
+          url: action.url,
+          detail: error instanceof Error ? error.message : "The blueprint collection failed.",
+        },
+      };
+    }
+  }
+  return reply;
+}
+
 export function createAnalyzerServer({
   analyze = analyzePublicWebsite,
   analyzeSaved = analyzeSavedPublicPage,
   reconstruct = reconstructWebsite,
+  assist = assistUser,
   allowedOrigins = ["http://127.0.0.1:3187", "http://localhost:3187"],
 } = {}) {
   let busy = false;
@@ -34,10 +94,21 @@ export function createAnalyzerServer({
       return;
     }
     if (req.url === "/health" && req.method === "GET") {
-      send(200, { ok: true, mode: "live-public-html-css", reconstruction_model: RECONSTRUCTION_MODEL, busy });
+      send(200, {
+        ok: true,
+        mode: "live-public-html-css",
+        reconstruction_model: RECONSTRUCTION_MODEL,
+        assistant: true,
+        // Operator target override (SSRF guard relaxation). OFF by default; the
+        // operator turns it on to assess private/local/any-port targets they are
+        // authorized to test (BOMBAI_ALLOW_PRIVATE_TARGETS).
+        allow_private_targets: privateTargetsAllowed(),
+        busy,
+      });
       return;
     }
-    if (req.url !== "/api/bombai/public-analysis" || req.method !== "POST") {
+    const isAssistant = req.url === "/api/bombai/assistant";
+    if ((!isAssistant && req.url !== "/api/bombai/public-analysis") || req.method !== "POST") {
       send(404, { error: "Analyzer route not found." });
       return;
     }
@@ -50,7 +121,7 @@ export function createAnalyzerServer({
       return;
     }
     if (busy) {
-      send(429, { error: "A public analysis is already running. Wait for it to finish." });
+      send(429, { error: "BombAI is processing another analysis or assistant message. Wait for it to finish." });
       return;
     }
     const controller = new AbortController();
@@ -65,7 +136,7 @@ export function createAnalyzerServer({
       const decoder = new StringDecoder("utf8");
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 4_000_000) {
+        if (size > (isAssistant ? 60000 : 4_000_000)) {
           send(413, { error: "Analysis request is too large." });
           return;
         }
@@ -77,6 +148,18 @@ export function createAnalyzerServer({
         input = JSON.parse(raw);
       } catch {
         send(size > 12000 ? 413 : 400, { error: "Invalid or oversized analysis request JSON." });
+        return;
+      }
+      if (isAssistant) {
+        let question;
+        try {
+          question = validateHelpInput(input);
+        } catch (error) {
+          send(400, { error: error.message });
+          return;
+        }
+        const reply = await assist(question, { signal: controller.signal });
+        send(200, await applyAssistantAction(reply, { analyze, signal: controller.signal }));
         return;
       }
       if (!input || typeof input.url !== "string" || input.url.length > 4096) {
@@ -110,15 +193,23 @@ export function createAnalyzerServer({
         });
       send(200, analysis);
     } catch (error) {
-      send(error instanceof PublicNetworkError || error instanceof ReconstructionError ? 503 : 422, {
-        error:
-          error instanceof Error ? error.message : "Public collection failed. No reconstruction prompt was generated.",
-        ...(error instanceof PublicNetworkError || error instanceof PublicResourceError
-          ? { code: error.code, resource_url: error.resourceURL }
-          : {}),
-        ...(error instanceof PublicResourceError ? { upstream_status: error.upstreamStatus } : {}),
-        ...(error instanceof ReconstructionError ? { code: error.code } : {}),
-      });
+      send(
+        error instanceof PublicNetworkError || error instanceof ReconstructionError || error instanceof LocalModelError
+          ? 503
+          : 422,
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "Public collection failed. No reconstruction prompt was generated.",
+          ...(error instanceof PublicNetworkError || error instanceof PublicResourceError
+            ? { code: error.code, resource_url: error.resourceURL }
+            : {}),
+          ...(error instanceof PublicResourceError ? { upstream_status: error.upstreamStatus } : {}),
+          ...(error instanceof ReconstructionError ? { code: error.code } : {}),
+          ...(error instanceof LocalModelError ? { code: error.code } : {}),
+        },
+      );
     } finally {
       busy = false;
       clearTimeout(timer);

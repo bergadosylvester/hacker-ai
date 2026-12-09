@@ -120,6 +120,20 @@ export default function BlueprintsPage() {
   const selectedTask = tasks.find((task) => task.id === taskId);
   const selectedTarget = selectedTask?.description.match(/^Target: (https?:\/\/[^\r\n]+)$/m)?.[1] ?? "";
 
+  // The assistant can run a blueprint and hand off its target URL; pick it up once
+  // and pre-fill the field so the collected target is ready to review here.
+  useEffect(() => {
+    try {
+      const pending = sessionStorage.getItem("bombai:pending-url");
+      if (pending) {
+        sessionStorage.removeItem("bombai:pending-url");
+        setTarget((current) => current || pending);
+      }
+    } catch {
+      /* sessionStorage may be unavailable */
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     setListLoading(true);

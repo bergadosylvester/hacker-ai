@@ -1,6 +1,6 @@
 # BombAI deployment: local Windows and private cloud VM
 
-Deploy the `bombai/architecture-blueprints` branch of
+Deploy the `main` branch of
 [`bergadosylvester/hacker-ai`](https://github.com/bergadosylvester/hacker-ai).
 This manual describes the complete Blueprint workflow, including its live
 collector and WhiteRabbitNeo reconstruction plan. Use authorized targets for
@@ -17,6 +17,11 @@ architecture remains unknown.
 | Recording proxy | `127.0.0.1:8788` | Engine traffic capture |
 | Ollama | `127.0.0.1:11434` or Docker `ollama:11434` | WhiteRabbitNeo inference |
 | PostgreSQL and runner | Docker networks only | Database and isolated execution |
+
+The same analyzer service also serves the in-app **Ask BombAI** help assistant;
+no additional model or provider key is required. Built-in usage guides remain
+available if Ollama is offline. Restart the analyzer and web interface after
+installing assistant updates; a static-only deployment does not proxy its API.
 
 Open the complete application at
 `http://127.0.0.1:3187/function/blueprints`. The embedded static UI at port 8787
@@ -58,7 +63,7 @@ needed separately only for relevant native development workflows.
 In PowerShell, use your preferred parent directory:
 
 ```powershell
-git clone --branch bombai/architecture-blueprints https://github.com/bergadosylvester/hacker-ai.git BombAI
+git clone https://github.com/bergadosylvester/hacker-ai.git BombAI
 Set-Location BombAI
 Copy-Item .env.example .env
 ```
@@ -146,12 +151,60 @@ without an open terminal, from the repository root use:
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/bombai/Launch-BombAI.ps1
 ```
 
-The launcher requires a healthy backend by default. Its explicit `-Demo` option
-uses synthetic task APIs while keeping public analysis and model inference real.
-Use `-Restart` for processes originally started by that launcher. It does not
-stop another launcher or the Docker services. Runtime logs/PID files go under
-`.bombai-runtime/`. A desktop shortcut may target `powershell.exe` with the
-arguments above, using an absolute script path and the repository as Start in.
+The launcher shows startup progress, starts Docker Desktop when needed, waits
+for its Linux engine, and starts the existing `bombai` Compose stack (backend,
+runner, database and model sidecar). It checks backend health and the sidecar
+model, starts native Ollama for Blueprints and the assistant, and checks the
+installed host model. It then starts the web interface and analyzer, verifies
+both, and opens the browser. Allow a few minutes after a reboot.
+
+The first deployment must already be complete: ordinary shortcut startup does
+not build/pull images, download model weights, reset configuration or
+recreate/delete volumes. Every launch checks the required services, including
+when the web interface is already running. Repeat clicks during startup return
+immediately without queuing another launch. A later click reuses the healthy
+application. A partial web failure restarts only the recorded BombAI Node
+process tree; unrelated processes are never terminated.
+
+Create or update the current user's desktop shortcut from the repository root:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/bombai/Install-Shortcut.ps1
+```
+
+The installer creates `BombAI.lnk` on the user's desktop, targeting the checkout's
+launcher directly. Runtime logs/PID files default to `.bombai-runtime/`.
+When updating an installation that already uses a different runtime folder,
+pass its absolute path with `-RuntimeDirectory` to the installer and diagnostic
+commands. Keep that same path for subsequent launches.
+
+Inspect `bombai-launch-status.json` for timestamped starting/ready/failed status,
+`bombai-startup.log` for progress, `bombai-docker.stderr.log` for Docker/WSL
+errors, and `bombai-ollama.stderr.log` for native model errors. Failure popups
+expire after 20 seconds and do not hold the startup lock. Use `-Restart` to
+restart web processes originally started by this launcher. Its explicit `-Demo`
+option uses synthetic task APIs while keeping public analysis and inference real.
+
+Run the Windows startup regression suite under the normal desktop account:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/bombai/startup-tests.ps1
+```
+
+For a development installation with no active tasks, the following diagnostic
+stops BombAI's containers, its recorded web process tree and native model
+service, builds the web export, and tests the real launcher restoring them:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/bombai/Test-ColdStartup.ps1 -StopLocalModel -BuildWeb
+```
+
+Run this as the Windows user with normal Docker Desktop access. It preserves
+volumes and leaves other Docker projects running. Results go to
+`bombai-cold-start-test.json` and `bombai-build.*.log` in the runtime folder.
+`-SkipDesktopProcessChecks` on the regression suite is only for restricted
+automation environments; it skips the real Windows child-process termination
+check and does not establish full desktop verification.
 
 ### 4. Initial login and model profile
 
@@ -192,7 +245,7 @@ below; run web builds explicitly as `bombai`, as shown:
 sudo -i
 sudo useradd --system --user-group --home-dir /opt/bombai --shell /usr/sbin/nologin bombai
 sudo install -d -o bombai -g bombai -m 0750 /opt/bombai
-sudo -u bombai git clone --branch bombai/architecture-blueprints https://github.com/bergadosylvester/hacker-ai.git /opt/bombai
+sudo -u bombai git clone https://github.com/bergadosylvester/hacker-ai.git /opt/bombai
 cd /opt/bombai
 sudo -u bombai cp .env.example .env
 sudo chmod 600 .env
@@ -271,7 +324,8 @@ on the VM with `bombai_compose logs --tail 200 artex`, complete initial setup,
 and confirm the LLM profile as described above.
 
 For a domain-based deployment, put TLS and an authentication layer in front of
-the entire Next.js application, including `/api/bombai/public-analysis`, and
+the entire Next.js application, including `/api/bombai/public-analysis` and
+`/api/bombai/assistant`, and
 set `BOMBAI_ANALYZER_ORIGINS` to the exact HTTPS origin. Preserve long request
 timeouts, API streaming and request size limits. Do not publish the analyzer,
 model, runner or Docker socket directly. A public multiuser deployment needs

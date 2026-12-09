@@ -30,7 +30,7 @@
     "test:chat-mentions": "node --test src/lib/chat-mentions.test.mjs",
     "test:format": "node --test src/lib/format.test.mjs",
     "test:http-href": "node --test src/lib/http-href.test.mjs",
-    "test:bombai": "node --import ./scripts/register-alias.mjs --test src/lib/bombai.test.mjs src/lib/bombai-integration.test.mjs scripts/bombai-public-analysis.test.mjs scripts/bombai-reconstruction.test.mjs",
+    "test:bombai": "node --import ./scripts/register-alias.mjs --test src/lib/bombai.test.mjs src/lib/bombai-integration.test.mjs scripts/bombai-public-analysis.test.mjs scripts/bombai-reconstruction.test.mjs scripts/bombai-assistant.test.mjs",
     "dev:bombai": "node scripts/bombai-dev.mjs",
     "start:analyzer": "node scripts/bombai-analyzer-server.mjs",
     "test:bombai:live": "node --import ./scripts/register-alias.mjs scripts/bombai-live-test.mjs"

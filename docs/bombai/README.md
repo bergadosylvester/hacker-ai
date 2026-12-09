@@ -7,6 +7,34 @@ into evidence-backed architecture and independent implementation specifications.
 
 Installation: [local and cloud deployment manual](deployment.md).
 
+### Get help from the BombAI assistant
+
+After signing in, select **Ask BombAI** in the bottom-right corner of any main
+application screen. Ask how to create a Blueprint, interpret outputs, configure
+WhiteRabbitNeo, deploy the application, delete a task or troubleshoot an error.
+Starter questions and **Built-in guides** help you get started; the guides also
+work when the local model is offline. Source chips open the relevant application
+screen. The assistant uses the existing local WhiteRabbitNeo model with a
+bounded selection of maintained product guides and recent chat turns. Answers
+are generated in the selected interface language; built-in guide text currently
+uses English fallback.
+
+Chat is kept only in the current page session, without a server-side transcript
+store. **Clear chat** also cancels an in-progress reply; **Stop** cancels the
+current request. Only the question, up to six recent turns, interface language
+and a recognized screen path are sent to local Ollama. Query parameters, page
+contents, task records, credentials and website snapshots are not collected by
+the help widget. Do not paste secrets. The assistant provides guidance and
+navigation only: it cannot inspect websites, execute tools, run or approve tasks,
+change configuration, or delete anything. Help and Blueprint requests share one
+analysis slot so they do not compete for local model memory. A busy service
+returns a clear retry message.
+
+An invalid or incomplete model reply gets one shorter generation attempt using
+the same product guides. Both attempts share a three-minute deadline. Cancellation
+and model/network outages are not retried; persistent invalid output remains an
+explicit error with the built-in guides available.
+
 ### Analyze a public website and generate its reconstruction prompt
 
 The Blueprint screen collects public HTML/CSS, then asks the locally installed
@@ -120,6 +148,10 @@ To drive tasks with the WhiteRabbitNeo cybersecurity model served locally throug
 an Ollama sidecar instead of a cloud provider, see
 [WhiteRabbitNeo (local Ollama)](whiterabbitneo.md). It adds no provider code: the
 model is registered as an ordinary `ollama`-format LLM profile.
+
+To test a private or local target you are authorized to assess (e.g. your own app
+at `http://localhost:8100/`), which the analyzer refuses by default, see the
+[operator target override](target-override.md).
 
 ### Collect blueprint evidence with observation tasks
 

@@ -27,26 +27,46 @@ export function isPublicIPv4(address) {
   return isIP(address) === 4 && !blocked.check(address, "ipv4");
 }
 
-export function publicURL(input) {
+// Operator-gated target override. OFF by default: the collector only reaches
+// public sites on 80/443 and refuses private, loopback and reserved networks
+// (SSRF protection). When the operator turns it ON — via the
+// BOMBAI_ALLOW_PRIVATE_TARGETS environment variable or setPrivateTargetsAllowed()
+// at runtime — the collector may also reach private/local/any-port targets the
+// operator is authorized to test (e.g. their own app on host.docker.internal:8100).
+// The operator is responsible for target authorization while this is on.
+let runtimePrivateTargets = null;
+export function setPrivateTargetsAllowed(value) {
+  runtimePrivateTargets = value === null || value === undefined ? null : Boolean(value);
+  return privateTargetsAllowed();
+}
+export function privateTargetsAllowed() {
+  if (runtimePrivateTargets !== null) return runtimePrivateTargets;
+  return /^(1|true|yes|on)$/i.test(String(process.env.BOMBAI_ALLOW_PRIVATE_TARGETS ?? "").trim());
+}
+
+export function publicURL(input, { allowPrivate = privateTargetsAllowed() } = {}) {
   const url = new URL(input);
+  if (!["http:", "https:"].includes(url.protocol))
+    throw new Error("Enter an http(s):// URL.");
   if (
-    !["http:", "https:"].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    (url.port && !["80", "443"].includes(url.port))
+    !allowPrivate &&
+    (url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      (url.port && !["80", "443"].includes(url.port)))
   )
     throw new Error("Use a public HTTP(S) URL on port 80 or 443 without credentials, a query or a fragment.");
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host) throw new Error("Enter a valid URL with a host.");
   if (
-    !host ||
-    !host.includes(".") ||
-    /\.(localhost|local|internal|test|invalid|example)$/.test(host) ||
-    (isIP(host) && !isPublicIPv4(host))
+    !allowPrivate &&
+    (!host.includes(".") ||
+      /\.(localhost|local|internal|test|invalid|example)$/.test(host) ||
+      (isIP(host) && !isPublicIPv4(host)))
   )
     throw new Error(
-      "Only publicly reachable website addresses are supported; local and reserved networks are blocked.",
+      "Only publicly reachable website addresses are supported; local and reserved networks are blocked. Turn on the operator target override (BOMBAI_ALLOW_PRIVATE_TARGETS) to test a private or local target you are authorized to assess.",
     );
   url.hostname = host;
   return url;
@@ -64,11 +84,19 @@ export function canonicalRedirectAllowed(from, to) {
   );
 }
 
-export async function resolvePublicIPv4(host, resolver = lookup) {
+export async function resolvePublicIPv4(host, resolver = lookup, { allowPrivate = privateTargetsAllowed() } = {}) {
   const addresses = isIP(host)
     ? [{ address: host, family: isIP(host) }]
     : await resolver(host, { all: true, verbatim: true });
-  if (!addresses.length || addresses.some((item) => item.family === 4 && !isPublicIPv4(item.address)))
+  if (!addresses.length) throw new Error("The website did not resolve to an address.");
+  if (allowPrivate) {
+    // Operator override on: do not reject private/reserved addresses. The pinned
+    // IPv4 is still used for the connection (no fallback to an unvalidated result).
+    const anyV4 = addresses.find((item) => isIP(item.address) === 4);
+    if (!anyV4) throw new Error("The collector currently requires an IPv4 address.");
+    return anyV4.address;
+  }
+  if (addresses.some((item) => item.family === 4 && !isPublicIPv4(item.address)))
     throw new Error("The website resolves to a local or reserved address.");
   // IPv6 is deliberately not dialed in this initial collector. No fallback to
   // an unvalidated DNS result, mapped address, ambient proxy or cached socket.
@@ -113,9 +141,10 @@ export async function fetchPublicResource(
     signal,
     resolver = lookup,
     requestResource = requestPinned,
+    allowPrivate = privateTargetsAllowed(),
   } = {},
 ) {
-  let current = publicURL(input);
+  let current = publicURL(input, { allowPrivate });
   const initial = current.href;
   for (let redirects = 0; redirects <= 4; redirects++) {
     if (signal?.aborted) throw new Error("Public analysis was cancelled or exceeded its time limit.");
@@ -129,7 +158,7 @@ export async function fetchPublicResource(
     });
     let address;
     try {
-      address = await Promise.race([resolvePublicIPv4(current.hostname, resolver), aborted]);
+      address = await Promise.race([resolvePublicIPv4(current.hostname, resolver, { allowPrivate }), aborted]);
     } finally {
       lookupSignal.removeEventListener("abort", onAbort);
     }
@@ -142,7 +171,7 @@ export async function fetchPublicResource(
     }
     if ([301, 302, 303, 307, 308].includes(result.status)) {
       if (!result.location) throw new Error("The website returned a redirect without a location.");
-      const next = publicURL(new URL(result.location, current).href);
+      const next = publicURL(new URL(result.location, current).href, { allowPrivate });
       const allowed = origin
         ? next.origin === origin
         : allowCanonicalRedirect && canonicalRedirectAllowed(initial, next.href);
