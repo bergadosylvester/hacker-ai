@@ -1,10 +1,12 @@
 import { analyzePublicWebsite, analyzeSavedPublicPage } from "../../scripts/bombai-public-analysis.mjs";
 import { fixtureResource, SITE_HTML } from "../../scripts/fixtures/bombai-public-fixture.mjs";
 import {
+  ASSAULT_MARKER,
   BLUEPRINT_FILE,
   BLUEPRINT_SECTIONS,
   blueprintDiagram,
   blueprintMarkdown,
+  createAssaultTask,
   createBlueprintTask,
   generateSiteRebuildPrompt,
   mergeBlueprints,
@@ -204,6 +206,37 @@ test("IP literals use IP scope rules, including IPv6", () => {
     ["https://[2001:db8::1]/", "2001:db8::1"],
   ]) {
     const rule = createBlueprintTask(url, "", "").interceptRules[0];
+    assert.equal(rule.kind, "exact_ip");
+    assert.equal(rule.pattern, host);
+  }
+});
+
+test("an attack task scopes only the selected hostname and retains the execution gates", () => {
+  const task = createAssaultTask("https://example.test/catalog", "Store", "Assess the store.");
+  assert.equal(task.targetGate, true);
+  assert.equal(task.coverageEnabled, true);
+  assert.equal(task.seedFirstIntent, true);
+  assert.equal(task.timeoutSeconds, 7200);
+  assert.match(task.name, /^\[BombAI Attack\] /);
+  assert.equal(task.interceptRules.length, 1);
+  assert.deepEqual(task.interceptRules[0], {
+    enabled: true,
+    action: "allow",
+    kind: "exact_domain",
+    pattern: "example.test",
+    note: "BombAI operator-authorized attack target; any other host requires separate approval.",
+  });
+  assert.match(task.description, new RegExp(`^${ASSAULT_MARKER}\\nTarget: https:\\/\\/example\\.test\\/catalog`));
+  assert.match(task.goal, /exploitation/);
+  assert.match(task.goal, /evidence-bound finding/);
+});
+
+test("attack tasks use IP scope rules for IP literals, including IPv6", () => {
+  for (const [url, host] of [
+    ["http://192.0.2.1/", "192.0.2.1"],
+    ["https://[2001:db8::1]/", "2001:db8::1"],
+  ]) {
+    const rule = createAssaultTask(url, "", "").interceptRules[0];
     assert.equal(rule.kind, "exact_ip");
     assert.equal(rule.pattern, host);
   }

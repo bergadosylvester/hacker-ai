@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { ArrowRight, Copy, Download, Layers3, RefreshCw, ScanLine, Trash2 } from "lucide-react";
+import { ArrowRight, Copy, Download, Layers3, RefreshCw, ScanLine, ShieldAlert, Swords, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PublicSiteArchitecture } from "@/components/bombai/public-site-architecture";
@@ -32,8 +32,10 @@ import {
   BLUEPRINT_SECTIONS,
   type BlueprintSection,
   BOMBAI_MARKER,
+  ASSAULT_MARKER,
   blueprintDiagram,
   blueprintMarkdown,
+  createAssaultTask,
   createBlueprintTask,
   generateSiteRebuildPrompt,
   normalizeTarget,
@@ -100,6 +102,13 @@ export default function BlueprintsPage() {
   const [authorized, setAuthorized] = useState(false);
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
+  // Active attack task: a separate, explicit confirmation and a guard against a
+  // double click, because this launches the offensive engine rather than a passive
+  // collection. The created task id is surfaced so the operator can open it.
+  const [attackAuthorized, setAttackAuthorized] = useState(false);
+  const [creatingAttack, setCreatingAttack] = useState(false);
+  const creatingAttackRef = useRef(false);
+  const [attackTasks, setAttackTasks] = useState<Task[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [deleteFiles, setDeleteFiles] = useState(false);
@@ -120,6 +129,20 @@ export default function BlueprintsPage() {
   const selectedTask = tasks.find((task) => task.id === taskId);
   const selectedTarget = selectedTask?.description.match(/^Target: (https?:\/\/[^\r\n]+)$/m)?.[1] ?? "";
 
+  // The assistant can run a blueprint and hand off its target URL; pick it up once
+  // and pre-fill the field so the collected target is ready to review here.
+  useEffect(() => {
+    try {
+      const pending = sessionStorage.getItem("bombai:pending-url");
+      if (pending) {
+        sessionStorage.removeItem("bombai:pending-url");
+        setTarget((current) => current || pending);
+      }
+    } catch {
+      /* sessionStorage may be unavailable */
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     setListLoading(true);
@@ -127,7 +150,9 @@ export default function BlueprintsPage() {
     api
       .tasks()
       .then(({ tasks: items }) => {
-        if (!cancelled) setTasks(items.filter((task) => task.description.startsWith(`${BOMBAI_MARKER}\n`)));
+        if (cancelled) return;
+        setTasks(items.filter((task) => task.description.startsWith(`${BOMBAI_MARKER}\n`)));
+        setAttackTasks(items.filter((task) => task.description.startsWith(`${ASSAULT_MARKER}\n`)));
       })
       .catch((err: unknown) => {
         if (!cancelled) setListError(err instanceof Error ? err.message : t("Could not load tasks."));
@@ -271,7 +296,24 @@ export default function BlueprintsPage() {
     }
   }
 
-  async function deleteBlueprintTask() {
+  async function createAttack() {
+    if (!attackAuthorized || creatingAttackRef.current) return;
+    creatingAttackRef.current = true;
+    setCreatingAttack(true);
+    try {
+      const task = await api.createTask(createAssaultTask(target, name, brief));
+      setAttackTasks((items) => [task, ...items.filter((item) => item.id !== task.id)]);
+      setAttackAuthorized(false);
+      toast.success(t("Attack task started."));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("Could not create attack task."));
+    } finally {
+      creatingAttackRef.current = false;
+      setCreatingAttack(false);
+    }
+  }
+
+  async function deleteBombaiTask() {
     if (!deleteTarget || deletingRef.current) return;
     const id = deleteTarget.id;
     deletingRef.current = true;
@@ -286,6 +328,7 @@ export default function BlueprintsPage() {
         delete_llm_records: false,
       });
       setTasks((items) => items.filter((item) => item.id !== id));
+      setAttackTasks((items) => items.filter((item) => item.id !== id));
       // Read the current URL selection when deletion finishes, so a newer
       // selection is preserved if navigation occurred while the request ran.
       setTaskId((current) => (current === id ? "" : current));
@@ -473,6 +516,46 @@ export default function BlueprintsPage() {
                     </Button>
                   </div>
                 </details>
+                <details className="rounded-lg border border-orange-500/30 p-3">
+                  <summary className="flex cursor-pointer items-center gap-2 font-medium text-orange-600 text-sm">
+                    <Swords className="size-4" /> {t("Run an attack task")}
+                  </summary>
+                  <div className="mt-4 space-y-4">
+                    <p className="flex gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive text-sm">
+                      <ShieldAlert className="size-4 shrink-0" />
+                      <span>
+                        {t(
+                          "This starts the active engine against the target: real scanning and exploitation within the approved scope. Destructive or out-of-scope steps still pause for your approval.",
+                        )}
+                      </span>
+                    </p>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={attackAuthorized}
+                        onChange={(e) => setAttackAuthorized(e.target.checked)}
+                      />
+                      <span>
+                        {t("I confirm I am authorized to run active scanning and exploitation against this target.")}
+                      </span>
+                    </label>
+                    <p className="text-muted-foreground text-xs">
+                      {t(
+                        "The selected hostname is scoped explicitly. Additional hosts require approval. Your configured model, sandbox and execution rules apply.",
+                      )}
+                    </p>
+                    <Button
+                      className="w-full"
+                      disabled={!attackAuthorized || creatingAttack}
+                      type="button"
+                      onClick={() => void createAttack()}
+                    >
+                      {creatingAttack ? t("Starting…") : t("Start attack")}
+                      <ArrowRight className="size-4" />
+                    </Button>
+                  </div>
+                </details>
               </form>
             </CardContent>
           </Card>
@@ -511,6 +594,46 @@ export default function BlueprintsPage() {
                     size="icon"
                     variant="ghost"
                     className="mr-1 shrink-0 text-destructive"
+                    aria-label={t("Delete task #{id}?", { id: task.id })}
+                    title={t("Delete task")}
+                    disabled={deleting}
+                    onClick={() => {
+                      setDeleteFiles(false);
+                      setDeleteError("");
+                      setDeleteTarget(task);
+                    }}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("Attack tasks")}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {listLoading && <p className="text-muted-foreground text-sm">{t("Loading…")}</p>}
+              {!listLoading && !attackTasks.length && (
+                <p className="text-muted-foreground text-sm">{t("No attack tasks yet.")}</p>
+              )}
+              {attackTasks.map((task) => (
+                <div key={task.id} className="flex items-center gap-2 rounded-lg border p-3">
+                  <div className="min-w-0 flex-1">
+                    <span className="block break-words font-medium text-sm">{task.name}</span>
+                    <span className="text-muted-foreground text-sm">
+                      #{task.id} · {task.status}
+                    </span>
+                  </div>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}>{t("Open task")}</Link>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="shrink-0 text-destructive"
                     aria-label={t("Delete task #{id}?", { id: task.id })}
                     title={t("Delete task")}
                     disabled={deleting}
@@ -925,7 +1048,7 @@ export default function BlueprintsPage() {
               disabled={deleting}
               onClick={(event) => {
                 event.preventDefault();
-                void deleteBlueprintTask();
+                void deleteBombaiTask();
               }}
             >
               {deleting ? t("Deleting") : t("Delete")}

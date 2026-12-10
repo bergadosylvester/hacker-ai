@@ -34,6 +34,7 @@ const nextConfig = {
           const backend = process.env.AUTOPENTEST_API ?? "http://localhost:8787";
           const analyzer = process.env.BOMBAI_ANALYZER_URL ?? "http://127.0.0.1:3190";
           return [
+            { source: "/api/bombai/assistant", destination: `${analyzer}/api/bombai/assistant` },
             { source: "/api/bombai/public-analysis", destination: `${analyzer}/api/bombai/public-analysis` },
             ...(!isMock ? [{ source: "/api/:path*", destination: `${backend}/api/:path*` }] : []),
           ];

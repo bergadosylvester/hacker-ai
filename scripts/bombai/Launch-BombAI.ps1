@@ -3,16 +3,17 @@ param(
     [switch]$NoBrowser,
     [switch]$NoDialog,
     [switch]$Restart,
-    [switch]$Demo
+    [switch]$Demo,
+    [string]$RuntimeDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $taskWeb = Join-Path $taskRoot 'web'
-$taskRuntime = Join-Path $taskRoot '.bombai-runtime'
+$taskRuntime = if ($RuntimeDirectory) { [System.IO.Path]::GetFullPath($RuntimeDirectory) } else { Join-Path $taskRoot '.bombai-runtime' }
 [void](New-Item -ItemType Directory -Path $taskRuntime -Force)
-$taskNodeCommand = Get-Command node.exe -ErrorAction Stop
-$taskNode = $taskNodeCommand.Source
+$taskNodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+$taskNode = if ($taskNodeCommand) { $taskNodeCommand.Source } else { Join-Path $env:ProgramFiles 'nodejs\node.exe' }
 $taskUrl = 'http://127.0.0.1:3187/function/blueprints'
 $taskHealthUrl = 'http://127.0.0.1:3190/health'
 $taskLog = Join-Path $taskRuntime 'bombai-launch.log'
@@ -21,6 +22,10 @@ $taskModePath = Join-Path $taskRuntime 'bombai-launch-mode.txt'
 $taskPidPath = Join-Path $taskRuntime 'bombai-launch.pid'
 $taskMutex = New-Object System.Threading.Mutex($false, 'Local\BombAI.QuickLaunch')
 $taskOwnsMutex = $false
+. (Join-Path $PSScriptRoot 'Start-BombAIBackend.ps1')
+$taskProgressForm = $null
+$script:BombAIStartupProgress = $null
+$taskStatusPath = Join-Path $taskRuntime 'bombai-launch-status.json'
 
 function Test-BombAIReady {
     try {
@@ -41,35 +46,62 @@ function Test-BombAIPort([int]$Port) {
 }
 
 try {
-    try { $taskOwnsMutex = $taskMutex.WaitOne(60000) }
+    Write-BombAIStartupLog -RuntimePath $taskRuntime -Message 'BombAI shortcut launch started.'
+    if (-not (Test-Path -LiteralPath $taskNode)) { throw 'Node.js is required to launch BombAI. Install Node.js, then try the shortcut again.' }
+    try { $taskOwnsMutex = $taskMutex.WaitOne(0) }
     catch [System.Threading.AbandonedMutexException] { $taskOwnsMutex = $true }
-    if (-not $taskOwnsMutex) { throw 'BombAI is still starting. Try the shortcut again shortly.' }
+    if (-not $taskOwnsMutex) {
+        Write-BombAIStartupLog -RuntimePath $taskRuntime -Message 'Another launch is already starting BombAI; this duplicate click will not queue another launch.'
+        [PSCustomObject]@{ Ready = $false; Starting = $true; Url = $taskUrl }
+        return
+    }
+    if (-not $NoDialog) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $taskProgressForm = New-Object System.Windows.Forms.Form
+        $taskProgressForm.Text = 'Starting BombAI'
+        $taskProgressForm.Width = 510
+        $taskProgressForm.Height = 190
+        $taskProgressForm.StartPosition = 'CenterScreen'
+        $taskProgressForm.FormBorderStyle = 'FixedDialog'
+        $taskProgressForm.MaximizeBox = $false
+        $taskProgressLabel = New-Object System.Windows.Forms.Label
+        $taskProgressLabel.SetBounds(18, 18, 460, 55)
+        $taskProgressLabel.Text = 'Preparing BombAI services...'
+        $taskProgressBar = New-Object System.Windows.Forms.ProgressBar
+        $taskProgressBar.SetBounds(18, 80, 460, 20)
+        $taskProgressBar.Style = 'Marquee'
+        $taskProgressNote = New-Object System.Windows.Forms.Label
+        $taskProgressNote.SetBounds(18, 110, 460, 35)
+        $taskProgressNote.Text = 'Docker can take a few minutes after a reboot. Closing this window keeps startup running.'
+        $taskProgressForm.Controls.AddRange(@($taskProgressLabel, $taskProgressBar, $taskProgressNote))
+        $taskProgressForm.Show()
+        [System.Windows.Forms.Application]::DoEvents()
+        $script:BombAIStartupProgress = { param($Message)
+            if (-not $taskProgressForm.IsDisposed) {
+                if ($Message) { $taskProgressLabel.Text = $Message }
+                [System.Windows.Forms.Application]::DoEvents()
+            }
+        }.GetNewClosure()
+    }
+    @{ state = 'starting'; pid = $PID; updated_at = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $taskStatusPath -Encoding UTF8
 
     $taskMode = if ($Demo) { 'demo' } else { 'backend' }
     if (-not $Demo) {
-        try { $taskBackendHealth = Invoke-RestMethod -Uri 'http://127.0.0.1:8787/api/health' -TimeoutSec 3 }
-        catch { throw 'The task backend is offline. Start the BombAI Docker stack, or use -Demo for synthetic task APIs.' }
-        if (-not $taskBackendHealth.ok) { throw 'The task backend is not healthy.' }
+        Start-BombAIBackend -RepoPath $taskRoot -RuntimePath $taskRuntime
     }
+    Start-BombAILocalModel -RepoPath $taskRoot -RuntimePath $taskRuntime
     $env:NEXT_PUBLIC_MOCK = if ($taskMode -eq 'backend') { '0' } else { '1' }
     $env:AUTOPENTEST_API = 'http://127.0.0.1:8787'
     $taskReused = Test-BombAIReady
     $taskExistingMode = if (Test-Path -LiteralPath $taskModePath) { (Get-Content -LiteralPath $taskModePath -Raw).Trim() } else { $taskMode }
-    if ($taskReused -and ($Restart -or $taskExistingMode -ne $taskMode)) {
-        if (-not (Test-Path -LiteralPath $taskPidPath)) { throw 'The running BombAI launcher was not recorded; close it before restarting.' }
-        $taskLauncherId = [int](Get-Content -LiteralPath $taskPidPath -Raw).Trim()
-        $taskLauncher = Get-Process -Id $taskLauncherId -ErrorAction SilentlyContinue
-        $taskPidTime = (Get-Item -LiteralPath $taskPidPath).LastWriteTime
-        if (-not $taskLauncher -or $taskLauncher.ProcessName -ne 'node' -or
-            $taskLauncher.Path -ne $taskNode -or
-            [Math]::Abs(($taskLauncher.StartTime - $taskPidTime).TotalSeconds) -gt 10) {
-            throw 'The recorded PID no longer identifies the BombAI launcher; close the previous launcher manually.'
-        }
-        & $taskLauncher.Path -e "process.kill(Number(process.argv[1]), 'SIGTERM')" $taskLauncherId
-        if ($LASTEXITCODE -ne 0) { throw 'The previous BombAI launcher could not be stopped.' }
+    $taskPartial = -not $taskReused -and ((Test-BombAIPort 3187) -or (Test-BombAIPort 3190))
+    if (($taskReused -and ($Restart -or $taskExistingMode -ne $taskMode)) -or $taskPartial) {
+        Write-BombAIStartupLog -RuntimePath $taskRuntime -Message 'Restarting the recorded BombAI web processes.'
+        Stop-BombAIWebLauncher -RuntimePath $taskRuntime -NodePath $taskNode
         $taskStopDeadline = [DateTime]::UtcNow.AddSeconds(15)
         while ((Test-BombAIPort 3187) -or (Test-BombAIPort 3190)) {
             if ([DateTime]::UtcNow -gt $taskStopDeadline) { throw 'The previous BombAI processes did not stop in time.' }
+            if ($script:BombAIStartupProgress) { & $script:BombAIStartupProgress $null }
             Start-Sleep -Milliseconds 250
         }
         $taskReused = $false
@@ -83,6 +115,7 @@ try {
         }
         if (-not (Test-Path -LiteralPath $taskNode)) { throw 'Node.js is required to launch BombAI.' }
 
+        Write-BombAIStartupLog -RuntimePath $taskRuntime -Message 'Starting the web interface and public analyzer.'
         # These child processes use the signed-in user's normal network access.
         $env:BOMBAI_WEB_PORT = '3187'
         $env:BOMBAI_ANALYZER_PORT = '3190'
@@ -94,19 +127,30 @@ try {
             $taskProcess.Refresh()
             if ($taskProcess.HasExited) { throw "BombAI could not start. Startup details: $taskErrorLog" }
             if ([DateTime]::UtcNow -gt $taskDeadline) { throw "BombAI did not become ready within 90 seconds. Startup details: $taskErrorLog" }
+            if ($script:BombAIStartupProgress) { & $script:BombAIStartupProgress $null }
             Start-Sleep -Milliseconds 500
         }
     }
+    Write-BombAIStartupLog -RuntimePath $taskRuntime -Message 'All BombAI services are ready. Opening the website.'
+    @{ state = 'ready'; pid = $PID; mode = $taskMode; url = $taskUrl; updated_at = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $taskStatusPath -Encoding UTF8
+    if ($taskProgressForm -and -not $taskProgressForm.IsDisposed) { $taskProgressForm.Close() }
     if (-not $NoBrowser) { Start-Process -FilePath $taskUrl }
     [PSCustomObject]@{ Ready = $true; ReusedExisting = $taskReused; Mode = $taskMode; Url = $taskUrl }
 } catch {
+    $taskFailure = $_.Exception.Message
+    @{ state = 'failed'; pid = $PID; error = $taskFailure; updated_at = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $taskStatusPath -Encoding UTF8
+    # An error dialog must not keep subsequent shortcut clicks locked out.
+    if ($taskOwnsMutex) { $taskMutex.ReleaseMutex(); $taskOwnsMutex = $false }
+    if ($taskProgressForm -and -not $taskProgressForm.IsDisposed) { $taskProgressForm.Close() }
     if (-not $NoDialog) {
-        Add-Type -AssemblyName System.Windows.Forms
-        [void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'BombAI could not launch', 'OK', 'Error')
+        $taskShell = New-Object -ComObject WScript.Shell
+        [void]$taskShell.Popup(('Launch failed at {0:t}. {1}' -f (Get-Date), $taskFailure), 20, 'BombAI could not launch', 16)
     }
-    Write-Error $_
+    Write-Error -Message $taskFailure -ErrorAction Continue
     exit 1
 } finally {
+    $script:BombAIStartupProgress = $null
+    if ($taskProgressForm) { $taskProgressForm.Dispose() }
     if ($taskOwnsMutex) { $taskMutex.ReleaseMutex() }
     $taskMutex.Dispose()
 }
