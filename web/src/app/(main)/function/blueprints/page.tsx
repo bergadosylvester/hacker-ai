@@ -62,6 +62,18 @@ const AUTH_BASES = [
   { id: "B", label: "Sample B — Bug-bounty / VDP program" },
   { id: "C", label: "Sample C — Asset I own" },
 ];
+const AUTH_ACTIVITIES = [
+  { id: "recon", label: "Reconnaissance only" },
+  { id: "scan", label: "Recon + vulnerability scanning" },
+  { id: "exploit", label: "+ Exploitation (non-destructive proof)" },
+  { id: "auth", label: "+ Authenticated / business-logic testing" },
+];
+const AUTH_WINDOWS = [
+  { id: "24h", label: "24 hours" },
+  { id: "72h", label: "72 hours" },
+  { id: "7d", label: "7 days" },
+  { id: "custom", label: "Custom (see details)" },
+];
 const EMPTY_REVIEW: BlueprintReview = { blueprint: null, artifacts: [], errors: [], pendingRuns: 0 };
 
 function download(content: string, filename: string, type: string) {
@@ -114,6 +126,8 @@ export default function BlueprintsPage() {
   // Authorization basis the operator declares for an active attack task (recorded into the task).
   const [authBasis, setAuthBasis] = useState("");
   const [authDetail, setAuthDetail] = useState("");
+  const [authActivities, setAuthActivities] = useState("scan");
+  const [authWindow, setAuthWindow] = useState("72h");
   const [creatingAttack, setCreatingAttack] = useState(false);
   const creatingAttackRef = useRef(false);
   const [attackTasks, setAttackTasks] = useState<Task[]>([]);
@@ -310,13 +324,23 @@ export default function BlueprintsPage() {
     setCreatingAttack(true);
     try {
       const basisLabel = AUTH_BASES.find((b) => b.id === authBasis)?.label ?? authBasis;
+      const activityLabel = AUTH_ACTIVITIES.find((a) => a.id === authActivities)?.label;
+      const windowLabel = AUTH_WINDOWS.find((w) => w.id === authWindow)?.label;
+      const detailParts = [activityLabel && t(activityLabel), windowLabel && t(windowLabel), authDetail.trim()].filter(
+        (part): part is string => Boolean(part),
+      );
       const task = await api.createTask(
-        createAssaultTask(target, name, brief, { basis: t(basisLabel), detail: authDetail.trim() || undefined }),
+        createAssaultTask(target, name, brief, {
+          basis: t(basisLabel),
+          detail: detailParts.join(" · ") || undefined,
+        }),
       );
       setAttackTasks((items) => [task, ...items.filter((item) => item.id !== task.id)]);
       setAttackAuthorized(false);
       setAuthBasis("");
       setAuthDetail("");
+      setAuthActivities("scan");
+      setAuthWindow("72h");
       toast.success(t("Attack task started."));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("Could not create attack task."));
@@ -567,11 +591,43 @@ export default function BlueprintsPage() {
                           <span>{t(b.label)}</span>
                         </label>
                       ))}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <Label htmlFor="bombai-auth-activities">{t("Allowed activities")}</Label>
+                          <select
+                            id="bombai-auth-activities"
+                            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                            value={authActivities}
+                            onChange={(e) => setAuthActivities(e.target.value)}
+                          >
+                            {AUTH_ACTIVITIES.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {t(a.label)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="bombai-auth-window">{t("Test window")}</Label>
+                          <select
+                            id="bombai-auth-window"
+                            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                            value={authWindow}
+                            onChange={(e) => setAuthWindow(e.target.value)}
+                          >
+                            {AUTH_WINDOWS.map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {t(w.label)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
                       <Input
                         value={authDetail}
                         onChange={(e) => setAuthDetail(e.target.value)}
                         maxLength={400}
-                        placeholder={t("client / program, test window, security contact")}
+                        placeholder={t("Optional: client / program, exact window, security contact")}
                         disabled={!authBasis}
                       />
                     </fieldset>
