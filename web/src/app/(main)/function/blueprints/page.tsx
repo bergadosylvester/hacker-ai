@@ -57,6 +57,11 @@ const SECTION_LABELS: Record<BlueprintSection, string> = {
   integrations: "Integrations",
   deployment: "Deployment",
 };
+const AUTH_BASES = [
+  { id: "A", label: "Sample A — Client-authorized engagement" },
+  { id: "B", label: "Sample B — Bug-bounty / VDP program" },
+  { id: "C", label: "Sample C — Asset I own" },
+];
 const EMPTY_REVIEW: BlueprintReview = { blueprint: null, artifacts: [], errors: [], pendingRuns: 0 };
 
 function download(content: string, filename: string, type: string) {
@@ -106,6 +111,9 @@ export default function BlueprintsPage() {
   // double click, because this launches the offensive engine rather than a passive
   // collection. The created task id is surfaced so the operator can open it.
   const [attackAuthorized, setAttackAuthorized] = useState(false);
+  // Authorization basis the operator declares for an active attack task (recorded into the task).
+  const [authBasis, setAuthBasis] = useState("");
+  const [authDetail, setAuthDetail] = useState("");
   const [creatingAttack, setCreatingAttack] = useState(false);
   const creatingAttackRef = useRef(false);
   const [attackTasks, setAttackTasks] = useState<Task[]>([]);
@@ -297,13 +305,18 @@ export default function BlueprintsPage() {
   }
 
   async function createAttack() {
-    if (!attackAuthorized || creatingAttackRef.current) return;
+    if (!attackAuthorized || !authBasis || creatingAttackRef.current) return;
     creatingAttackRef.current = true;
     setCreatingAttack(true);
     try {
-      const task = await api.createTask(createAssaultTask(target, name, brief));
+      const basisLabel = AUTH_BASES.find((b) => b.id === authBasis)?.label ?? authBasis;
+      const task = await api.createTask(
+        createAssaultTask(target, name, brief, { basis: t(basisLabel), detail: authDetail.trim() || undefined }),
+      );
       setAttackTasks((items) => [task, ...items.filter((item) => item.id !== task.id)]);
       setAttackAuthorized(false);
+      setAuthBasis("");
+      setAuthDetail("");
       toast.success(t("Attack task started."));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("Could not create attack task."));
@@ -540,6 +553,28 @@ export default function BlueprintsPage() {
                         {t("I confirm I am authorized to run active scanning and exploitation against this target.")}
                       </span>
                     </label>
+                    <fieldset className="space-y-2">
+                      <legend className="font-medium text-sm">{t("Authorization basis")}</legend>
+                      {AUTH_BASES.map((b) => (
+                        <label key={b.id} className="flex items-start gap-2 text-sm">
+                          <input
+                            type="radio"
+                            name="bombai-auth-basis"
+                            className="mt-1"
+                            checked={authBasis === b.id}
+                            onChange={() => setAuthBasis(b.id)}
+                          />
+                          <span>{t(b.label)}</span>
+                        </label>
+                      ))}
+                      <Input
+                        value={authDetail}
+                        onChange={(e) => setAuthDetail(e.target.value)}
+                        maxLength={400}
+                        placeholder={t("client / program, test window, security contact")}
+                        disabled={!authBasis}
+                      />
+                    </fieldset>
                     <p className="text-muted-foreground text-xs">
                       {t(
                         "The selected hostname is scoped explicitly. Additional hosts require approval. Your configured model, sandbox and execution rules apply.",
@@ -547,7 +582,7 @@ export default function BlueprintsPage() {
                     </p>
                     <Button
                       className="w-full"
-                      disabled={!attackAuthorized || creatingAttack}
+                      disabled={!attackAuthorized || !authBasis || creatingAttack}
                       type="button"
                       onClick={() => void createAttack()}
                     >

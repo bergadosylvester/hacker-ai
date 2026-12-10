@@ -2827,6 +2827,8 @@
   "Run an attack task": "Saldırı görevi çalıştır",
   "Start attack": "Saldırıyı başlat",
   "Attack task started.": "Attack task started.",
+  "Authorization basis": "Authorization basis",
+  "client / program, test window, security contact": "client / program, test window, security contact",
   "APIs": "APIs",
   "Hits": "Hits",
   "Network details": "Network details",
