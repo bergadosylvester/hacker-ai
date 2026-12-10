@@ -29,10 +29,10 @@ import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { ApiError, api } from "@/lib/api";
 import {
+  ASSAULT_MARKER,
   BLUEPRINT_SECTIONS,
   type BlueprintSection,
   BOMBAI_MARKER,
-  ASSAULT_MARKER,
   blueprintDiagram,
   blueprintMarkdown,
   createAssaultTask,
