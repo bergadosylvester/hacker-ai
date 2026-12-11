@@ -29,6 +29,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { LLM_PROVIDER_PRESETS, providerPreset } from "@/lib/llm-providers";
+import { MOCK } from "@/lib/mock/enabled";
 import {
   OPENAI_COMPATIBLE_BASE_PLACEHOLDER,
   OPENAI_COMPATIBLE_PRESET,
@@ -39,6 +41,7 @@ import { setVisibleInterval } from "@/lib/polling";
 import type { LLMPoolMember, LLMPoolStatus, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+import { CollaborationPanel } from "./_components/collaboration";
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
 import { initialLLMPageState, llmPageReducer } from "./_state/llm-page.reducer";
 import {
@@ -430,7 +433,10 @@ function ProfileSheet({
   // Every time it opens, the form is re-filled from the passed-in profile (reset to defaults when creating). Closing and reopening
   // the drawer is a clean start, leaving no leftovers from the previous profile.
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      dispatch({ type: "formFieldChanged", patch: { apiKey: "" } });
+      return;
+    }
     dispatch({ type: "opened", form: profileFormOf(profile), keyHint: profile?.api_key_hint ?? "" });
   }, [open, profile]);
 
@@ -501,6 +507,10 @@ function ProfileSheet({
   }
 
   async function save() {
+    if (MOCK) {
+      toast.error(t("Demo mode cannot save provider credentials. Start the real backend to add an LLM."));
+      return;
+    }
     if (!name.trim() || !model.trim()) {
       toast.error(t("Please fill in a name and a model"));
       return;
@@ -600,6 +610,49 @@ function ProfileSheet({
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+          <div className="grid gap-2">
+            <Label htmlFor="p-provider">{t("Provider preset")}</Label>
+            <Select
+              value={form.providerPreset ?? "manual"}
+              onValueChange={(value) => {
+                const preset = providerPreset(value);
+                if (!preset) {
+                  setField({ providerPreset: "manual" });
+                  return;
+                }
+                setField({
+                  providerPreset: preset.id,
+                  name: preset.id === "custom" ? "" : preset.label,
+                  format: preset.format,
+                  baseUrl: preset.baseUrl,
+                  model: preset.model,
+                  apiKey: "",
+                  proxy: "",
+                  compatPreset: preset.format === "openai",
+                  thinkingType: NONE,
+                  effort: NONE,
+                  maxTokensField: NONE,
+                });
+              }}
+            >
+              <SelectTrigger id="p-provider">
+                <SelectValue placeholder={t("Choose a provider")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="manual">{t("Manual configuration")}</SelectItem>
+                {LLM_PROVIDER_PRESETS.map((preset) => (
+                  <SelectItem key={preset.id} value={preset.id}>
+                    {preset.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "Choose a preset, enter your API key, then load or enter a model ID. Custom providers use the same supported API formats; no application update is required.",
+              )}
+            </p>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-2">
               <Label htmlFor="p-name">{t("Name")}</Label>
@@ -1038,7 +1091,7 @@ function ProfileSheet({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function LLMPage() {
-  const [tab, setTab] = useQueryState("tab", "profiles", ["profiles", "retry"]);
+  const [tab, setTab] = useQueryState("tab", "profiles", ["profiles", "team", "retry"]);
   const [state, dispatch] = React.useReducer(llmPageReducer, initialLLMPageState);
   const { profiles, pool } = state.data;
   const { poolOpen } = state;
@@ -1123,7 +1176,7 @@ export default function LLMPage() {
             )}
           </Button>
           <Button size="sm" variant="outline" onClick={() => openEditor(null)}>
-            <PlusIcon /> {t("Create")}
+            <PlusIcon /> {t("Add LLM")}
           </Button>
         </div>
       </div>
@@ -1131,6 +1184,7 @@ export default function LLMPage() {
       <Tabs value={tab} onValueChange={setTab} className="flex-1">
         <TabsList>
           <TabsTrigger value="profiles">{t("Model profiles")}</TabsTrigger>
+          <TabsTrigger value="team">{t("Collaboration team")}</TabsTrigger>
           <TabsTrigger value="retry">{t("Retry & backoff")}</TabsTrigger>
         </TabsList>
 
@@ -1236,6 +1290,9 @@ export default function LLMPage() {
           </div>
         </TabsContent>
 
+        <TabsContent value="team" className="mt-4">
+          <CollaborationPanel profiles={profiles} />
+        </TabsContent>
         <TabsContent value="retry" className="mt-4">
           <RetryPolicyPanel />
         </TabsContent>

@@ -3,14 +3,49 @@ import { t } from "@/i18n";
 import type { SiteReconstruction } from "@/lib/public-site-analysis";
 
 export function PublicSiteReconstruction({ reconstruction }: { reconstruction: SiteReconstruction }) {
-  const { model, plan } = reconstruction;
+  const { model, plan, collaboration } = reconstruction;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t("WhiteRabbitNeo reconstruction analysis")}</CardTitle>
+        <CardTitle>
+          {collaboration ? t("LLM team reconstruction analysis") : t("WhiteRabbitNeo reconstruction analysis")}
+        </CardTitle>
         <p className="break-all font-mono text-muted-foreground text-xs">{model}</p>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
+        {collaboration && (
+          <div className="space-y-3 rounded-lg border p-3">
+            <p className="font-medium">
+              {collaboration.degraded ? t("Completed with reduced team coverage") : t("Team analysis completed")}
+            </p>
+            <p>{collaboration.participants.map((member) => `${member.name} (${member.model})`).join(" · ")}</p>
+            <p className="text-muted-foreground">
+              {collaboration.independent_review
+                ? t("Independent model review completed. Operator evidence review is still required.")
+                : t("Independent model review was unavailable. Review this result before relying on it.")}
+            </p>
+            {collaboration.review_issues.length > 0 && (
+              <div>
+                <p className="font-medium">{t("Peer review notes")}</p>
+                <ul className="list-inside list-disc">
+                  {[...new Set(collaboration.review_issues)].map((issue) => (
+                    <li key={issue}>{issue}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <details>
+              <summary className="cursor-pointer">{t("Model contributions and handoffs")}</summary>
+              <ol className="mt-2 list-inside list-decimal space-y-1 font-mono text-xs">
+                {collaboration.events.map((event) => (
+                  <li key={event.sequence}>
+                    {event.profile_name} · {event.stage} · {event.status}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </div>
+        )}
         <p>{plan.summary}</p>
         <p className="text-muted-foreground">
           {t(

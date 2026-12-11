@@ -100,6 +100,7 @@ export default function BlueprintsPage() {
     inputs: string;
     message: string;
     allowSavedPageRecovery: boolean;
+    checkpoint?: unknown;
   } | null>(null);
   const analysisController = useRef<AbortController | null>(null);
   const analysisSequence = useRef(0);
@@ -281,6 +282,7 @@ export default function BlueprintsPage() {
         inputs: promptInputs,
         message,
         allowSavedPageRecovery: !(err instanceof ApiError && err.status === 503),
+        checkpoint: err instanceof ApiError ? err.checkpoint : undefined,
       });
       toast.error(message);
     } finally {
@@ -465,6 +467,21 @@ export default function BlueprintsPage() {
                 {currentFailure && (
                   <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 p-3 text-sm">
                     <p className="break-words text-destructive">{currentFailure}</p>
+                    {analysisFailure?.checkpoint != null && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          download(
+                            JSON.stringify(analysisFailure.checkpoint, null, 2),
+                            "bombai-collaboration-checkpoint.json",
+                            "application/json",
+                          )
+                        }
+                      >
+                        {t("Download completed work and handoff history")}
+                      </Button>
+                    )}
                     {allowSavedPageRecovery && (
                       <p>
                         {t(

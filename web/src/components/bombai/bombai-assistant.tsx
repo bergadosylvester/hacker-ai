@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/i18n";
 import { apiFetch, errorMessage } from "@/lib/api-fetch";
 import { assertHelpReply, HELP_GUIDES } from "@/lib/bombai-help.mjs";
+import { MOCK } from "@/lib/mock/enabled";
 
 type ActionResult = {
   type: "enable_target_override" | "run_blueprint";
@@ -28,6 +29,7 @@ type Message = {
   content: string;
   sources?: string[];
   actionResult?: ActionResult;
+  team?: { names: string; independent: boolean };
 };
 const STARTERS = [
   "How do I create my first Blueprint?",
@@ -78,7 +80,7 @@ export function BombAIAssistant() {
     try {
       const response = await apiFetch("/bombai/assistant", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(!MOCK ? { "X-BombAI-Team": "1" } : {}) },
         signal: controller.signal,
         body: JSON.stringify({ question, history, page, language: document.documentElement.lang || "en" }),
       });
@@ -108,6 +110,14 @@ export function BombAIAssistant() {
           content: reply.answer,
           sources: reply.source_ids,
           actionResult,
+          ...(reply.collaboration
+            ? {
+                team: {
+                  names: reply.collaboration.participants.map((member: { name: string }) => member.name).join(" · "),
+                  independent: reply.collaboration.independent_review,
+                },
+              }
+            : {}),
         },
       ]);
     } catch (failure) {
@@ -210,6 +220,12 @@ export function BombAIAssistant() {
                       {message.role === "user" ? t("You") : t("BombAI assistant")}
                     </p>
                     <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                    {message.team && (
+                      <p className="mt-2 text-muted-foreground text-xs">
+                        {message.team.names} ·{" "}
+                        {message.team.independent ? t("Peer reviewed") : t("Independent review unavailable")}
+                      </p>
+                    )}
                     {message.sources && (
                       <div className="mt-3 flex flex-wrap gap-2">
                         {message.sources.map((id) => {

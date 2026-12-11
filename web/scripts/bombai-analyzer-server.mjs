@@ -1,5 +1,6 @@
 import { ASSISTANT_ACTIONS, validateHelpInput } from "../src/lib/bombai-help.mjs";
 import { assistUser } from "./bombai-assistant.mjs";
+import { CollaborationError } from "./bombai-collaboration.mjs";
 import { LocalModelError } from "./bombai-local-model.mjs";
 import { analyzePublicWebsite, analyzeSavedPublicPage } from "./bombai-public-analysis.mjs";
 import {
@@ -158,7 +159,12 @@ export function createAnalyzerServer({
           send(400, { error: error.message });
           return;
         }
-        const reply = await assist(question, { signal: controller.signal });
+        const reply = await assist(question, {
+          signal: controller.signal,
+          ...(req.headers["x-bombai-team"] === "1"
+            ? { authorization: req.headers.authorization, collaboration: true }
+            : {}),
+        });
         send(200, await applyAssistantAction(reply, { analyze, signal: controller.signal }));
         return;
       }
@@ -172,6 +178,7 @@ export function createAnalyzerServer({
       }
       if (
         (input.reconstruct !== undefined && typeof input.reconstruct !== "boolean") ||
+        (input.collaboration !== undefined && typeof input.collaboration !== "boolean") ||
         (input.project_name !== undefined &&
           (typeof input.project_name !== "string" || input.project_name.length > 120)) ||
         (input.brief !== undefined && (typeof input.brief !== "string" || input.brief.length > 8000))
@@ -190,6 +197,7 @@ export function createAnalyzerServer({
           name: input.project_name || "",
           brief: input.brief || "",
           signal: controller.signal,
+          ...(input.collaboration === true ? { authorization: req.headers.authorization, collaboration: true } : {}),
         });
       send(200, analysis);
     } catch (error) {
@@ -208,6 +216,7 @@ export function createAnalyzerServer({
           ...(error instanceof PublicResourceError ? { upstream_status: error.upstreamStatus } : {}),
           ...(error instanceof ReconstructionError ? { code: error.code } : {}),
           ...(error instanceof LocalModelError ? { code: error.code } : {}),
+          ...(error instanceof CollaborationError ? { checkpoint: error.checkpoint } : {}),
         },
       );
     } finally {
