@@ -191,7 +191,9 @@ export default function InspectPage() {
           </div>
           <h1 className="font-semibold text-3xl tracking-tight">{t("Inspect network and attack")}</h1>
           <p className="mt-3 max-w-3xl text-muted-foreground">
-            {t("Correlate the recorded HTTP traffic with the agentic attack evidence for an attack task, then send a feedback report.")}
+            {t(
+              "Correlate the recorded HTTP traffic with the agentic attack evidence for an attack task, then send a feedback report.",
+            )}
           </p>
         </header>
         <Card>
@@ -216,7 +218,9 @@ export default function InspectPage() {
         </div>
         <h1 className="font-semibold text-3xl tracking-tight">{t("Inspect network and attack")}</h1>
         <p className="mt-3 max-w-3xl text-muted-foreground">
-          {t("Correlate the recorded HTTP traffic with the agentic attack evidence for an attack task, then send a feedback report.")}
+          {t(
+            "Correlate the recorded HTTP traffic with the agentic attack evidence for an attack task, then send a feedback report.",
+          )}
         </p>
       </header>
 
@@ -289,12 +293,18 @@ export default function InspectPage() {
             {exchangeDetail ? (
               <div className="space-y-2">
                 <p className="font-medium text-sm">{t("Request")}</p>
-                <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{exchangeDetail.req}</pre>
+                <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
+                  {exchangeDetail.req}
+                </pre>
                 <p className="font-medium text-sm">{t("Response")}</p>
-                <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{exchangeDetail.resp}</pre>
+                <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
+                  {exchangeDetail.resp}
+                </pre>
               </div>
             ) : (
-              <p className="text-muted-foreground text-sm">{t("Select an exchange to view its request and response.")}</p>
+              <p className="text-muted-foreground text-sm">
+                {t("Select an exchange to view its request and response.")}
+              </p>
             )}
           </CardContent>
         </Card>
@@ -314,7 +324,9 @@ export default function InspectPage() {
                 : t("No nodes yet.")}
             </p>
             <div className="max-h-60 overflow-y-auto rounded-lg border">
-              {!findings.length && <p className="p-3 text-muted-foreground text-sm">{t("No findings for this task.")}</p>}
+              {!findings.length && (
+                <p className="p-3 text-muted-foreground text-sm">{t("No findings for this task.")}</p>
+              )}
               {findings.map((f) => (
                 <button
                   key={f.id}
@@ -352,9 +364,13 @@ export default function InspectPage() {
                   {bindingDetail && (
                     <div className="space-y-2">
                       <p className="font-medium text-sm">{t("Request")}</p>
-                      <pre className="max-h-48 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{bindingDetail.request}</pre>
+                      <pre className="max-h-48 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
+                        {bindingDetail.request}
+                      </pre>
                       <p className="font-medium text-sm">{t("Response")}</p>
-                      <pre className="max-h-48 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{bindingDetail.response}</pre>
+                      <pre className="max-h-48 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
+                        {bindingDetail.response}
+                      </pre>
                     </div>
                   )}
                 </div>
@@ -362,7 +378,9 @@ export default function InspectPage() {
                 <p className="text-muted-foreground text-sm">{t("No bound traffic for this finding.")}</p>
               )
             ) : (
-              <p className="text-muted-foreground text-sm">{t("Select a finding to view its bound traffic evidence.")}</p>
+              <p className="text-muted-foreground text-sm">
+                {t("Select a finding to view its bound traffic evidence.")}
+              </p>
             )}
           </CardContent>
         </Card>
@@ -377,7 +395,11 @@ export default function InspectPage() {
                 <Button size="sm" variant="outline" onClick={() => void copyReport()}>
                   {t("Copy")}
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => download(report, `bombai-${taskId}-report.md`, "text/markdown")}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => download(report, `bombai-${taskId}-report.md`, "text/markdown")}
+                >
                   {t("Download")}
                 </Button>
               </div>
@@ -385,9 +407,13 @@ export default function InspectPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-muted-foreground text-sm">
-              {t("Findings auto-notify configured channels (System → Notifications). Copy or download this report to send it.")}
+              {t(
+                "Findings auto-notify configured channels (System → Notifications). Copy or download this report to send it.",
+              )}
             </p>
-            <pre className="max-h-[60vh] overflow-auto rounded-lg bg-muted p-4 text-xs whitespace-pre-wrap">{report}</pre>
+            <pre className="max-h-[60vh] overflow-auto rounded-lg bg-muted p-4 text-xs whitespace-pre-wrap">
+              {report}
+            </pre>
           </CardContent>
         </Card>
       )}

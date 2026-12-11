@@ -37,9 +37,7 @@
     "test:collaboration": "node --import ./scripts/register-alias.mjs --test scripts/bombai-collaboration.test.mjs src/lib/llm-providers.test.mjs"
   },
   "lint-staged": {
-    "*.{js,ts,jsx,tsx}": [
-      "biome check --write --no-errors-on-unmatched"
-    ]
+    "*.{js,ts,jsx,tsx}": ["biome check --write --no-errors-on-unmatched"]
   },
   "dependencies": {
     "@antv/g6": "^5.1.1",

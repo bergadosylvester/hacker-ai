@@ -343,7 +343,11 @@ test("the assistant can enable the target override and run a read-only blueprint
   try {
     assert.equal(privateTargetsAllowed(), false);
     // enable_target_override flips the reversible override on.
-    const enabled = await applyAssistantAction({ answer: "ok", source_ids: ["access-denied"], action: { type: "enable_target_override" } });
+    const enabled = await applyAssistantAction({
+      answer: "ok",
+      source_ids: ["access-denied"],
+      action: { type: "enable_target_override" },
+    });
     assert.equal(enabled.action_result.type, "enable_target_override");
     assert.equal(enabled.action_result.status, "done");
     assert.equal(privateTargetsAllowed(), true);
@@ -356,7 +360,11 @@ test("the assistant can enable the target override and run a read-only blueprint
       return { pages: [{}, {}, {}] };
     };
     const ran = await applyAssistantAction(
-      { answer: "running", source_ids: ["blueprints"], action: { type: "run_blueprint", url: "http://host.docker.internal:8100/" } },
+      {
+        answer: "running",
+        source_ids: ["blueprints"],
+        action: { type: "run_blueprint", url: "http://host.docker.internal:8100/" },
+      },
       { analyze },
     );
     assert.equal(analyzedUrl, "http://host.docker.internal:8100/");

@@ -46,15 +46,10 @@ export function privateTargetsAllowed() {
 
 export function publicURL(input, { allowPrivate = privateTargetsAllowed() } = {}) {
   const url = new URL(input);
-  if (!["http:", "https:"].includes(url.protocol))
-    throw new Error("Enter an http(s):// URL.");
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error("Enter an http(s):// URL.");
   if (
     !allowPrivate &&
-    (url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      (url.port && !["80", "443"].includes(url.port)))
+    (url.username || url.password || url.search || url.hash || (url.port && !["80", "443"].includes(url.port)))
   )
     throw new Error("Use a public HTTP(S) URL on port 80 or 443 without credentials, a query or a fragment.");
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
