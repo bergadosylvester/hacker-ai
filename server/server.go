@@ -1077,6 +1077,9 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/visibility/skill/toggle", perm.Authenticated, s.pgToggleSkillVisibility)
 	// LLM multi-profile
 	s.handle(mux, "GET /api/llm/profiles", perm.Authenticated, s.pgListProfiles)
+	s.handle(mux, "GET /api/llm/collaboration", perm.Authenticated, s.getCollaboration)
+	s.handle(mux, "PUT /api/llm/collaboration", perm.Authenticated, s.putCollaboration)
+	s.handle(mux, "POST /api/llm/collaboration/generate", perm.Authenticated, s.generateCollaboration)
 	s.handle(mux, "POST /api/llm/profiles", perm.Authenticated, s.pgSaveProfile)
 	s.handle(mux, "DELETE /api/llm/profiles/{id}", perm.Authenticated, s.pgDeleteProfile)
 	s.handle(mux, "POST /api/llm/profiles/active", perm.Authenticated, s.pgActivateProfile)
@@ -1910,6 +1913,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.LLMProfileIDs) == 0 && req.LLMProfileID != nil {
 		req.LLMProfileIDs = []int64{*req.LLMProfileID}
+	}
+	if len(req.LLMProfileIDs) == 0 && (strings.HasPrefix(req.Description, "BOMBAI_BLUEPRINT_V1\n") || strings.HasPrefix(req.Description, "BOMBAI_ASSAULT_V1\n")) {
+		cfg, err := s.collaborationConfig()
+		if err != nil {
+			writeErr(w, 503, "Unable to load collaboration settings")
+			return
+		}
+		collaborationTaskDefaults(&req, cfg)
 	}
 	if err := s.validateTaskProfileIDs(req.LLMProfileIDs); err != nil {
 		writeErr(w, 400, err.Error())

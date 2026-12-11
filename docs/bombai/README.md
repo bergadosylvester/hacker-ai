@@ -7,6 +7,8 @@ into evidence-backed architecture and independent implementation specifications.
 
 Installation: [local and cloud deployment manual](deployment.md).
 
+Multiple providers: [LLM collaboration, API keys and fallback](multi-llm.md).
+
 ### Get help from the BombAI assistant
 
 After signing in, select **Ask BombAI** in the bottom-right corner of any main

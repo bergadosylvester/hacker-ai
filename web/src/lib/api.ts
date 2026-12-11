@@ -323,17 +323,21 @@ export const api = {
         url,
         ...(sourceHtml === undefined ? {} : { source_html: sourceHtml }),
         ...(rebuild ? { reconstruct: true, project_name: rebuild.name, brief: rebuild.brief } : {}),
+        collaboration: !MOCK,
       }),
       signal,
     });
-    if (!response.ok)
-      throw new ApiError(
-        await errorMessage(
-          response,
-          "Public analyzer unavailable. Start BombAI with npm run dev:bombai and try again.",
-        ),
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      const error = new ApiError(
+        typeof payload.error === "string"
+          ? payload.error
+          : "Public analyzer unavailable. Start BombAI with npm run dev:bombai and try again.",
         response.status,
       );
+      error.checkpoint = payload.checkpoint;
+      throw error;
+    }
     return response.json() as Promise<PublicSiteAnalysis>;
   },
 
@@ -367,7 +371,7 @@ export const api = {
       description: input.description,
       goal: input.goal,
       llm_profile_ids: input.llmProfileIds ?? [],
-      llm_rotate: input.llmRotate ?? false,
+      llm_rotate: input.llmRotate,
       source_task_ids: input.sourceTaskIds ?? [],
       company_ids: input.companyIds ?? [],
       timeout_seconds: input.timeoutSeconds ?? 0,

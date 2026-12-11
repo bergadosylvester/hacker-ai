@@ -1,4 +1,5 @@
 import { assertReconstructionPlan, RECONSTRUCTION_SCHEMA } from "../src/lib/reconstruction-contract.mjs";
+import { collaborate, loadCollaborationTeam } from "./bombai-collaboration.mjs";
 import { LOCAL_MODEL, requestLocalModel } from "./bombai-local-model.mjs";
 import { createHash } from "node:crypto";
 
@@ -81,9 +82,33 @@ export function reconstructionInput(analysis, name = "", brief = "") {
   return input;
 }
 
-export async function reconstructWebsite(analysis, { name = "", brief = "", signal, fetchModel = fetch } = {}) {
+export async function reconstructWebsite(
+  analysis,
+  { name = "", brief = "", signal, fetchModel = fetch, authorization, collaboration = false, fetchBackend } = {},
+) {
   const input = reconstructionInput(analysis, name, brief);
   const encoded = JSON.stringify(input);
+  if (collaboration) {
+    const team = await loadCollaborationTeam({ authorization, signal, fetchBackend });
+    if (team) {
+      const result = await collaborate({
+        team,
+        input,
+        schema: RECONSTRUCTION_SCHEMA,
+        signal,
+        evidenceIDs: analysis.evidence.map((entry) => entry.id),
+        validate: (plan) => assertReconstructionPlan(plan, analysis),
+      });
+      return {
+        model: "bombai-collaboration/v1",
+        generated_at: new Date().toISOString(),
+        input_sha256: createHash("sha256").update(encoded).digest("hex"),
+        input_scope: "bounded-public-snapshot",
+        plan: result.content,
+        collaboration: result.collaboration,
+      };
+    }
+  }
   try {
     const content = await requestLocalModel({
       signal,

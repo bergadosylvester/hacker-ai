@@ -1,3 +1,4 @@
+import { assertTeamMetadata } from "./llm-team-contract.mjs";
 import { assertReconstructionPlan } from "./reconstruction-contract.mjs";
 
 export interface SiteReconstruction {
@@ -5,6 +6,16 @@ export interface SiteReconstruction {
   generated_at: string;
   input_sha256: string;
   input_scope: "bounded-public-snapshot";
+  collaboration?: {
+    schema_version: "bombai.collaboration/v1";
+    requested_profiles: { id: number; name: string; model: string }[];
+    participants: { id: number; name: string; model: string }[];
+    independent_review: boolean;
+    degraded: boolean;
+    review_issues: string[];
+    calls: number;
+    events: { sequence: number; stage: string; profile_id: number; profile_name: string; status: string }[];
+  };
   plan: {
     summary: string;
     pages: { route: string; purpose: string; components: string[]; evidence_ids: string[] }[];
@@ -132,12 +143,15 @@ export function assertPublicAnalysis(value: unknown, target: string): asserts va
   }
   if (report.reconstruction) {
     if (
-      report.reconstruction.model !== "bombai-whiterabbitneo-v3-7b:tools" ||
+      !["bombai-whiterabbitneo-v3-7b:tools", "bombai-collaboration/v1"].includes(report.reconstruction.model) ||
       report.reconstruction.input_scope !== "bounded-public-snapshot" ||
       !/^[a-f0-9]{64}$/.test(report.reconstruction.input_sha256) ||
       !Number.isFinite(Date.parse(report.reconstruction.generated_at))
     )
       throw new Error("Invalid WhiteRabbitNeo reconstruction metadata.");
+    if (report.reconstruction.model === "bombai-collaboration/v1") {
+      assertTeamMetadata(report.reconstruction.collaboration);
+    }
     assertReconstructionPlan(report.reconstruction.plan, report);
   }
   if (JSON.stringify(report).length > 530000) throw new Error("Collected details exceed the prompt size limit.");
