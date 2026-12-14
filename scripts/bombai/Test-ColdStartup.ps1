@@ -26,7 +26,7 @@ try {
     $taskReport.baseline_backend = Test-BombAIBackendReady
     $taskStop = Invoke-BombAIDocker -DockerPath $taskDocker -RepoPath $taskRepo -RuntimePath $taskRuntime -CommandArgs ($taskCompose + @('stop', 'artex', 'artex-runner', 'postgres', 'ollama')) -TimeoutSeconds 90
     if ($taskStop.ExitCode -ne 0) { throw 'Could not stop the development containers for the test.' }
-    if (Test-Path -LiteralPath (Join-Path $taskRuntime 'bombai-launch.pid')) {
+    if ((Test-Path -LiteralPath (Join-Path $taskRuntime 'bombai-launch.pid')) -or (Test-Path -LiteralPath (Join-Path $taskRuntime 'bombai-web.pid'))) {
         $taskNodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
         $taskNode = if ($taskNodeCommand) { $taskNodeCommand.Source } else { Join-Path $env:ProgramFiles 'nodejs\node.exe' }
         Stop-BombAIWebLauncher -RuntimePath $taskRuntime -NodePath $taskNode

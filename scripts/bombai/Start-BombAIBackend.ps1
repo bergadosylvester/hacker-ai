@@ -15,12 +15,15 @@ function Write-BombAIStartupLog {
 }
 
 function Invoke-BombAIDocker {
-    param([string]$DockerPath, [string]$RepoPath, [string]$RuntimePath, [string[]]$CommandArgs, [int]$TimeoutSeconds = 15)
-    $bombaiOut = Join-Path $RuntimePath 'bombai-docker.stdout.log'
-    $bombaiErr = Join-Path $RuntimePath 'bombai-docker.stderr.log'
+    param([string]$DockerPath, [string]$RepoPath, [string]$RuntimePath, [string[]]$CommandArgs, [int]$TimeoutSeconds = 15,
+        [ValidatePattern('^bombai-[a-z-]+$')][string]$LogPrefix = 'bombai-docker', [string]$InputPath)
+    $bombaiOut = Join-Path $RuntimePath ($LogPrefix + '.stdout.log')
+    $bombaiErr = Join-Path $RuntimePath ($LogPrefix + '.stderr.log')
     # Arguments are fixed CLI flags/service names, without credentials or paths.
     # The working directory locates the Compose files, including when it has spaces.
-    $bombaiCommand = Start-Process -FilePath $DockerPath -ArgumentList $CommandArgs -WorkingDirectory $RepoPath -WindowStyle Hidden -PassThru -RedirectStandardOutput $bombaiOut -RedirectStandardError $bombaiErr
+    $bombaiInput = @{}
+    if ($InputPath) { $bombaiInput.RedirectStandardInput = $InputPath }
+    $bombaiCommand = Start-Process -FilePath $DockerPath -ArgumentList $CommandArgs -WorkingDirectory $RepoPath -WindowStyle Hidden -PassThru -RedirectStandardOutput $bombaiOut -RedirectStandardError $bombaiErr @bombaiInput
     try {
         # Windows PowerShell 5.1 can lose ExitCode after WaitForExit unless the
         # native process handle is acquired while the process is running.
@@ -66,8 +69,40 @@ function Wait-BombAIStartup {
     } while ($true)
 }
 
+function Get-BombAIComposeArguments {
+    return @('compose', '--project-name', 'bombai', '-f', 'docker-compose.yml', '-f', 'docker-compose.desktop.yml', '-f', 'docker-compose.ollama.yml', '-f', 'docker-compose.bombai-local.yml')
+}
+
+function Repair-BombAIRunnerConnection {
+    param([string]$DockerPath, [string]$RepoPath, [string]$RuntimePath, [int]$TimeoutSeconds = 180)
+    $bombaiCompose = @(Get-BombAIComposeArguments)
+    $bombaiProbeArgs = $bombaiCompose + @('exec', '-T', 'artex', 'sh')
+    $bombaiProbePath = Join-Path $PSScriptRoot 'Check-Runner.sh'
+    Write-BombAIStartupLog -RuntimePath $RuntimePath -Message 'Checking runner authentication from the backend container.'
+    $bombaiProbe = Invoke-BombAIDocker -DockerPath $DockerPath -RepoPath $RepoPath -RuntimePath $RuntimePath -CommandArgs $bombaiProbeArgs -InputPath $bombaiProbePath -TimeoutSeconds 20 -LogPrefix 'bombai-runner-check'
+    if ($bombaiProbe.TimedOut -or $bombaiProbe.ExitCode -notin @(0, 41)) {
+        throw "Sandbox runner readiness check failed. Details: $RuntimePath\bombai-runner-check.stdout.log and bombai-runner-check.stderr.log"
+    }
+    $bombaiRecreated = $false
+    if ($bombaiProbe.ExitCode -eq 41) {
+        Write-BombAIStartupLog -RuntimePath $RuntimePath -Message 'Runner rejected the backend token. Recreating the runner and backend from the same Compose configuration, retaining all volumes.'
+        $bombaiRepair = Invoke-BombAIDocker -DockerPath $DockerPath -RepoPath $RepoPath -RuntimePath $RuntimePath -CommandArgs ($bombaiCompose + @('up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', '--wait', '--wait-timeout', "$TimeoutSeconds", 'artex-runner', 'artex')) -TimeoutSeconds ($TimeoutSeconds + 30) -LogPrefix 'bombai-runner-repair'
+        if ($bombaiRepair.TimedOut -or $bombaiRepair.ExitCode -ne 0) {
+            throw "Runner/backend recreation failed. Details: $RuntimePath\bombai-runner-repair.stdout.log and bombai-runner-repair.stderr.log"
+        }
+        $bombaiRecreated = $true
+        $bombaiProbe = Invoke-BombAIDocker -DockerPath $DockerPath -RepoPath $RepoPath -RuntimePath $RuntimePath -CommandArgs $bombaiProbeArgs -InputPath $bombaiProbePath -TimeoutSeconds 20 -LogPrefix 'bombai-runner-check'
+        if ($bombaiProbe.TimedOut -or $bombaiProbe.ExitCode -ne 0) {
+            throw "Runner authentication is still failing after recreation. No further restart was attempted. Details: $RuntimePath\bombai-runner-check.stdout.log and bombai-runner-check.stderr.log"
+        }
+    }
+    Write-BombAIStartupLog -RuntimePath $RuntimePath -Message 'Backend-to-runner authentication and Docker readiness passed.'
+    return [PSCustomObject]@{ Authenticated = $true; Recreated = $bombaiRecreated }
+}
+
 function Start-BombAIBackend {
-    param([string]$RepoPath, [string]$RuntimePath, [int]$DockerStartupTimeoutSeconds = 180, [int]$BackendTimeoutSeconds = 180)
+    param([string]$RepoPath, [string]$RuntimePath, [int]$DockerStartupTimeoutSeconds = 180, [int]$BackendTimeoutSeconds = 180,
+        [switch]$Update, [int]$BuildTimeoutSeconds = 1800)
     if (-not (Test-Path -LiteralPath (Join-Path $RepoPath '.env'))) {
         throw 'BombAI has not been deployed in this folder (.env is missing). Complete docs/bombai/deployment.md once, then use the shortcut.'
     }
@@ -82,7 +117,14 @@ function Start-BombAIBackend {
         Start-BombAIDesktop
         Wait-BombAIStartup -Ready { Test-BombAIDockerReady -DockerPath $bombaiDocker -RepoPath $RepoPath -RuntimePath $RuntimePath } -TimeoutSeconds $DockerStartupTimeoutSeconds -Failure "Docker Desktop did not become ready. Check its WSL/engine status and that your Windows account can use Docker. Details: $RuntimePath\bombai-docker.stderr.log"
     }
-    $bombaiCompose = @('compose', '--project-name', 'bombai', '-f', 'docker-compose.yml', '-f', 'docker-compose.desktop.yml', '-f', 'docker-compose.ollama.yml', '-f', 'docker-compose.bombai-local.yml')
+    $bombaiCompose = @(Get-BombAIComposeArguments)
+    if ($Update) {
+        Write-BombAIStartupLog -RuntimePath $RuntimePath -Message 'Building the updated BombAI backend from this checkout. See bombai-update-build.stdout.log and bombai-update-build.stderr.log for progress.'
+        $bombaiBuild = Invoke-BombAIDocker -DockerPath $bombaiDocker -RepoPath $RepoPath -RuntimePath $RuntimePath -CommandArgs ($bombaiCompose + @('build', 'artex')) -TimeoutSeconds $BuildTimeoutSeconds -LogPrefix 'bombai-update-build'
+        if ($bombaiBuild.ExitCode -ne 0 -or $bombaiBuild.TimedOut) {
+            throw "The backend update build failed or timed out. The running backend was not recreated. Details: $RuntimePath\bombai-update-build.stdout.log and bombai-update-build.stderr.log"
+        }
+    }
     Write-BombAIStartupLog -RuntimePath $RuntimePath -Message 'Starting the installed BombAI backend containers; keeping existing images, configuration and volumes.'
     $bombaiUp = Invoke-BombAIDocker -DockerPath $bombaiDocker -RepoPath $RepoPath -RuntimePath $RuntimePath -CommandArgs ($bombaiCompose + @('up', '-d', '--no-build', '--pull', 'never', '--no-recreate', '--wait', '--wait-timeout', "$BackendTimeoutSeconds")) -TimeoutSeconds ($BackendTimeoutSeconds + 30)
     if ($bombaiUp.ExitCode -ne 0) {
@@ -90,7 +132,15 @@ function Start-BombAIBackend {
     }
     $bombaiModelCheck = Invoke-BombAIDocker -DockerPath $bombaiDocker -RepoPath $RepoPath -RuntimePath $RuntimePath -CommandArgs ($bombaiCompose + @('exec', '-T', 'ollama', 'ollama', 'show', 'bombai-whiterabbitneo-v3-7b:tools')) -TimeoutSeconds 20
     if ($bombaiModelCheck.ExitCode -ne 0) { throw 'The Docker WhiteRabbitNeo model is missing. Complete the one-time model setup in docs/bombai/deployment.md, then launch BombAI again.' }
+    if ($Update) {
+        Write-BombAIStartupLog -RuntimePath $RuntimePath -Message 'Activating the updated backend while retaining the existing database, keys, profiles and model volumes.'
+        $bombaiActivate = Invoke-BombAIDocker -DockerPath $bombaiDocker -RepoPath $RepoPath -RuntimePath $RuntimePath -CommandArgs ($bombaiCompose + @('up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', '--wait', '--wait-timeout', "$BackendTimeoutSeconds", 'artex')) -TimeoutSeconds ($BackendTimeoutSeconds + 30)
+        if ($bombaiActivate.ExitCode -ne 0 -or $bombaiActivate.TimedOut) {
+            throw "The updated backend did not become ready. Details: $RuntimePath\bombai-docker.stdout.log and bombai-docker.stderr.log. Correct the error and run the update again."
+        }
+    }
     Wait-BombAIStartup -Ready { Test-BombAIBackendReady } -TimeoutSeconds 45 -Failure "The containers started but the BombAI backend is not responding on port 8787. Details: $RuntimePath\bombai-docker.stderr.log"
+    $null = Repair-BombAIRunnerConnection -DockerPath $bombaiDocker -RepoPath $RepoPath -RuntimePath $RuntimePath -TimeoutSeconds $BackendTimeoutSeconds
     Write-BombAIStartupLog -RuntimePath $RuntimePath -Message 'Backend health check passed.'
 }
 
@@ -103,18 +153,29 @@ function Get-BombAILocalModels {
 
 function Stop-BombAIWebLauncher {
     param([string]$RuntimePath, [string]$NodePath)
-    $bombaiPidPath = Join-Path $RuntimePath 'bombai-launch.pid'
-    if (-not (Test-Path -LiteralPath $bombaiPidPath)) { throw 'The running BombAI web launcher has no PID record; close it before restarting.' }
-    $bombaiLauncherId = [int](Get-Content -LiteralPath $bombaiPidPath -Raw).Trim()
-    $bombaiProcess = Get-Process -Id $bombaiLauncherId -ErrorAction SilentlyContinue
-    if (-not $bombaiProcess) { return }
-    if ($bombaiProcess.ProcessName -ne 'node' -or $bombaiProcess.Path -ne $NodePath -or [Math]::Abs(($bombaiProcess.StartTime - (Get-Item -LiteralPath $bombaiPidPath).LastWriteTime).TotalSeconds) -gt 10) {
-        throw 'The recorded PID no longer identifies the BombAI web launcher. No unrelated process was stopped.'
+    # Migrate installations started by the former Full launcher too. Validate
+    # every live record before stopping anything; a stale/reused PID is rejected.
+    $bombaiPidPaths = @(@('bombai-launch.pid', 'bombai-web.pid') | ForEach-Object { Join-Path $RuntimePath $_ } | Where-Object { Test-Path -LiteralPath $_ })
+    if (-not $bombaiPidPaths.Count) { throw 'The running BombAI web launcher has no PID record; close it before restarting.' }
+    $bombaiLaunchers = @()
+    foreach ($bombaiPidPath in $bombaiPidPaths) {
+        $bombaiLauncherId = 0
+        if (-not [int]::TryParse((Get-Content -LiteralPath $bombaiPidPath -Raw).Trim(), [ref]$bombaiLauncherId) -or $bombaiLauncherId -le 0) {
+            throw 'The recorded PID is invalid. No unrelated process was stopped.'
+        }
+        $bombaiProcess = Get-Process -Id $bombaiLauncherId -ErrorAction SilentlyContinue
+        if (-not $bombaiProcess) { continue }
+        if ($bombaiProcess.ProcessName -ne 'node' -or $bombaiProcess.Path -ne $NodePath -or [Math]::Abs(($bombaiProcess.StartTime - (Get-Item -LiteralPath $bombaiPidPath).LastWriteTime).TotalSeconds) -gt 10) {
+            throw 'The recorded PID no longer identifies the BombAI web launcher. No unrelated process was stopped.'
+        }
+        $bombaiLaunchers += $bombaiLauncherId
     }
     # On Windows, killing only the parent Node process can leave Next.js and
     # the analyzer listening. This verified launcher owns its entire child tree.
-    & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $bombaiLauncherId /T /F | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'The recorded BombAI web process tree could not be stopped.' }
+    foreach ($bombaiLauncherId in @($bombaiLaunchers | Select-Object -Unique)) {
+        & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $bombaiLauncherId /T /F | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'The recorded BombAI web process tree could not be stopped.' }
+    }
 }
 
 function Start-BombAIModelServer {

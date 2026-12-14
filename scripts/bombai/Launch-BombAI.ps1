@@ -3,6 +3,7 @@ param(
     [switch]$NoBrowser,
     [switch]$NoDialog,
     [switch]$Restart,
+    [switch]$Update,
     [switch]$Demo,
     [string]$RuntimeDirectory
 )
@@ -55,10 +56,11 @@ try {
         [PSCustomObject]@{ Ready = $false; Starting = $true; Url = $taskUrl }
         return
     }
+    if ($Demo -and $Update) { throw 'Update requires the real backend. Run without -Demo.' }
     if (-not $NoDialog) {
         Add-Type -AssemblyName System.Windows.Forms
         $taskProgressForm = New-Object System.Windows.Forms.Form
-        $taskProgressForm.Text = 'Starting BombAI'
+        $taskProgressForm.Text = if ($Update) { 'Updating BombAI' } else { 'Starting BombAI' }
         $taskProgressForm.Width = 510
         $taskProgressForm.Height = 190
         $taskProgressForm.StartPosition = 'CenterScreen'
@@ -72,7 +74,7 @@ try {
         $taskProgressBar.Style = 'Marquee'
         $taskProgressNote = New-Object System.Windows.Forms.Label
         $taskProgressNote.SetBounds(18, 110, 460, 35)
-        $taskProgressNote.Text = 'Docker can take a few minutes after a reboot. Closing this window keeps startup running.'
+        $taskProgressNote.Text = if ($Update) { 'The backend build can take several minutes. Closing this window keeps the update running.' } else { 'Docker can take a few minutes after a reboot. Closing this window keeps startup running.' }
         $taskProgressForm.Controls.AddRange(@($taskProgressLabel, $taskProgressBar, $taskProgressNote))
         $taskProgressForm.Show()
         [System.Windows.Forms.Application]::DoEvents()
@@ -87,7 +89,7 @@ try {
 
     $taskMode = if ($Demo) { 'demo' } else { 'backend' }
     if (-not $Demo) {
-        Start-BombAIBackend -RepoPath $taskRoot -RuntimePath $taskRuntime
+        Start-BombAIBackend -RepoPath $taskRoot -RuntimePath $taskRuntime -Update:$Update
     }
     Start-BombAILocalModel -RepoPath $taskRoot -RuntimePath $taskRuntime
     $env:NEXT_PUBLIC_MOCK = if ($taskMode -eq 'backend') { '0' } else { '1' }
@@ -95,7 +97,7 @@ try {
     $taskReused = Test-BombAIReady
     $taskExistingMode = if (Test-Path -LiteralPath $taskModePath) { (Get-Content -LiteralPath $taskModePath -Raw).Trim() } else { $taskMode }
     $taskPartial = -not $taskReused -and ((Test-BombAIPort 3187) -or (Test-BombAIPort 3190))
-    if (($taskReused -and ($Restart -or $taskExistingMode -ne $taskMode)) -or $taskPartial) {
+    if (($taskReused -and ($Restart -or $Update -or $taskExistingMode -ne $taskMode)) -or $taskPartial) {
         Write-BombAIStartupLog -RuntimePath $taskRuntime -Message 'Restarting the recorded BombAI web processes.'
         Stop-BombAIWebLauncher -RuntimePath $taskRuntime -NodePath $taskNode
         $taskStopDeadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -132,10 +134,10 @@ try {
         }
     }
     Write-BombAIStartupLog -RuntimePath $taskRuntime -Message 'All BombAI services are ready. Opening the website.'
-    @{ state = 'ready'; pid = $PID; mode = $taskMode; url = $taskUrl; updated_at = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $taskStatusPath -Encoding UTF8
+    @{ state = 'ready'; pid = $PID; mode = $taskMode; updated = [bool]$Update; url = $taskUrl; updated_at = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $taskStatusPath -Encoding UTF8
     if ($taskProgressForm -and -not $taskProgressForm.IsDisposed) { $taskProgressForm.Close() }
     if (-not $NoBrowser) { Start-Process -FilePath $taskUrl }
-    [PSCustomObject]@{ Ready = $true; ReusedExisting = $taskReused; Mode = $taskMode; Url = $taskUrl }
+    [PSCustomObject]@{ Ready = $true; ReusedExisting = $taskReused; Updated = [bool]$Update; Mode = $taskMode; Url = $taskUrl; EngineUrl = 'http://127.0.0.1:8787' }
 } catch {
     $taskFailure = $_.Exception.Message
     @{ state = 'failed'; pid = $PID; error = $taskFailure; updated_at = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $taskStatusPath -Encoding UTF8

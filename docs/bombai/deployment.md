@@ -166,6 +166,30 @@ immediately without queuing another launch. A later click reuses the healthy
 application. A partial web failure restarts only the recorded BombAI Node
 process tree; unrelated processes are never terminated.
 
+For an installed checkout with new backend code, finish active jobs and
+double-click `scripts/bombai/Update-BombAI.cmd`. The update builds `artex` from
+the current checkout, ensures the existing dependencies are running, recreates
+only the backend container, and restarts the web interface and analyzer. Existing
+database, API-key, JWT-key and model volumes are retained. A failed build leaves
+the running backend in place; an activation failure is reported with its logs.
+The build may use the network for dependencies and can take up to 30 minutes.
+This command does not fetch Git changes, install npm dependencies on the host,
+rebuild runner/worker images, or download model weights. Use the full deployment
+procedure when those components also need updates.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/bombai/Launch-BombAI.ps1 -Update
+# Optional: add a separate desktop icon for this explicit update operation.
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/bombai/Install-Shortcut.ps1 -Update
+```
+
+Both launchers share the same startup lock, process ownership checks and
+`bombai-launch.pid` record. They also recognize `bombai-web.pid` from the former
+Full launcher when restarting an existing installation. `-Restart` restarts the
+web/analyzer processes; `-Update` also rebuilds and activates the backend. Build
+logs are kept separately in `bombai-update-build.stdout.log` and
+`bombai-update-build.stderr.log` under the runtime directory.
+
 Create or update the current user's desktop shortcut from the repository root:
 
 ```powershell
@@ -186,7 +210,7 @@ Node web interface with the public-site analyzer (ports 3187/3190), then opens
 the analyzer-capable UI at `http://127.0.0.1:3187/function/blueprints`. The engine
 admin UI stays available on port 8787.
 
-The `.cmd` runs `Launch-BombAI-Full.ps1`, which reuses `Start-BombAIBackend`
+The `.cmd` runs `Launch-BombAI-Full.ps1`, which forwards to the common launcher and reuses `Start-BombAIBackend`
 (Docker Desktop start, `docker compose ... up -d --wait`, model and health
 checks) for the engine, then starts `bombai-dev.mjs` for the analyzer and waits
 for it. It shows a startup progress dialog, takes one launch at a time, reuses

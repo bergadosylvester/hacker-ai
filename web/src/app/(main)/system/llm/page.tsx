@@ -29,7 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import { LLM_PROVIDER_PRESETS, providerPreset } from "@/lib/llm-providers";
+import { LLM_PROVIDER_PRESETS, providerBadgeLabel, providerPreset } from "@/lib/llm-providers";
 import { MOCK } from "@/lib/mock/enabled";
 import {
   OPENAI_COMPATIBLE_BASE_PLACEHOLDER,
@@ -1221,8 +1221,8 @@ export default function LLMPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-medium text-sm">{p.name}</span>
-                          <Badge variant="outline" className="uppercase" lang="en">
-                            {p.format}
+                          <Badge variant="outline" lang="en">
+                            {providerBadgeLabel(p)}
                           </Badge>
                           <Badge variant="outline" className={cn("ml-auto", h.cls)} title={h.hint}>
                             {h.label}

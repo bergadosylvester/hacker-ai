@@ -1,7 +1,6 @@
 @echo off
-rem One-click Mode B: double-click to start the full BombAI Docker engine and open
-rem the website. Keeps this window open only if the launch fails, so the error is
-rem readable. Pass extra flags through, e.g. Launch-BombAI-Full.cmd -NoBrowser
+rem Start the complete BombAI stack. Extra flags include -Restart and -Update.
+rem Keep this window open only on failure so the diagnostic is readable.
 setlocal
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Launch-BombAI-Full.ps1" %*
 if errorlevel 1 (
@@ -10,5 +9,6 @@ if errorlevel 1 (
   echo   %~dp0..\..\.bombai-runtime\
   echo Press any key to close.
   pause >nul
+  exit /b 1
 )
 endlocal

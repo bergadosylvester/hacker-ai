@@ -18,3 +18,13 @@ export const LLM_PROVIDER_PRESETS = [
 export function providerPreset(id: string) {
   return LLM_PROVIDER_PRESETS.find((preset) => preset.id === id);
 }
+
+/** Card labels can identify a provider separately from its API wire format. */
+export function providerBadgeLabel(profile: { format: string; base_url?: string }): string {
+  try {
+    if (new URL(profile.base_url ?? "").hostname === "api.deepseek.com") return "Hangzhou";
+  } catch {
+    // Profiles without a valid provider URL keep their protocol label.
+  }
+  return profile.format.toUpperCase();
+}

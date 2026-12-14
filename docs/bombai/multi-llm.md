@@ -133,6 +133,20 @@ or impose a new peer-review stage on every engine tool call.
 
 ## Apply and verify updates
 
+On an existing Windows installation, finish active jobs and double-click
+`scripts/bombai/Update-BombAI.cmd`. This builds the backend from the current
+checkout, activates only the updated `artex` container with existing volumes,
+then restarts the web interface and analyzer in real-backend mode. It does not
+pull Git changes or download model weights. Run it as the Windows user that
+normally uses Docker Desktop. Build diagnostics remain in
+`.bombai-runtime/bombai-update-build.stdout.log` and `.stderr.log`.
+
+The equivalent PowerShell command is
+`powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/bombai/Launch-BombAI.ps1 -Update`.
+Both launcher entry points accept `-Update` and `-Restart`. Ordinary startup
+continues reusing installed images. After updating, open System → LLM →
+Collaboration team; the missing-backend-support error should be gone.
+
 Rebuild/restart the Go backend, then restart the analyzer and web interface using
 the existing deployment procedure. No new secret store or schema migration is
 required; team configuration is one validated settings value. New profiles and
