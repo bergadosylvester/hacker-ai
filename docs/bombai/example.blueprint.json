@@ -1,0 +1,23 @@
+{
+  "schema_version": "bombai.blueprint/v1",
+  "task_id": "17",
+  "project_name": "Synthetic storefront example",
+  "target_url": "https://example.test/",
+  "summary": "Synthetic documentation fixture, not a report about a real website. A product listing calls a catalog endpoint; private storage and hosting remain unknown.",
+  "evidence": [
+    { "id": "screen-1", "kind": "screenshot", "reference": "screenshots/catalog.png", "description": "Synthetic screenshot reference showing a product listing." },
+    { "id": "request-1", "kind": "traffic", "reference": "synthetic-traffic-1", "description": "Synthetic GET /api/products response containing id, name and price." }
+  ],
+  "sections": {
+    "pages": [{ "id": "catalog-page", "title": "Product catalog", "specification": "Route /catalog displays a responsive product grid with loading, empty and error states.", "confidence": "observed", "evidence_ids": ["screen-1"], "depends_on": ["catalog-api"], "validation": "Compare the grid and each UI state at mobile and desktop widths using synthetic products." }],
+    "components": [{ "id": "product-card", "title": "Product card", "specification": "Display name and formatted price. Image and spacing tokens need further observation.", "confidence": "observed", "evidence_ids": ["screen-1"], "depends_on": [], "validation": "Check accessible text and card layout against the reviewed screenshot." }],
+    "workflows": [],
+    "api": [{ "id": "catalog-api", "title": "GET /api/products", "specification": "Public catalog read. JSON response: {items:[{id:string,name:string,price:number}]}. Error response shape and pagination are unknown.", "confidence": "observed", "evidence_ids": ["request-1"], "depends_on": ["product-model"], "validation": "Verify synthetic success, empty and error fixtures against the approved API contract." }],
+    "data": [{ "id": "product-model", "title": "Product entity", "specification": "Proposed independent entity: id, name, price. Persistence technology is not observable from this response.", "confidence": "inferred", "evidence_ids": ["request-1"], "depends_on": [], "validation": "Ask the operator to approve entity fields, money units and persistence requirements." }],
+    "authentication": [],
+    "integrations": [],
+    "deployment": [{ "id": "hosting", "title": "Hosting topology", "specification": "Unknown; no infrastructure configuration or private deployment access was supplied.", "confidence": "unknown", "evidence_ids": [], "depends_on": [], "validation": "Obtain operator-supplied deployment requirements before selecting replacement infrastructure." }]
+  },
+  "open_questions": ["Authentication, checkout, integration behavior and responsive design tokens were not observed.", "API pagination, error shapes, money units and hosting requirements require operator input."],
+  "reconstruction_steps": ["Approve the open contract questions and prepare synthetic product fixtures.", "Implement the catalog route and reusable product card.", "Build a mock catalog API, then the operator-approved persistence adapter.", "Compare accessible UI states and API responses against the reviewed references."]
+}

@@ -1,0 +1,11 @@
+# Private Linux GPU VM. Combine with docker-compose.yml and
+# docker-compose.ollama.yml; do not combine with the Windows local overlay.
+# The host Node analyzer and Docker backend share this single model service.
+services:
+  ollama:
+    gpus: all
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"

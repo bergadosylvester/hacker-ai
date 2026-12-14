@@ -38,7 +38,7 @@ function loadModule(file) {
       const base = name.startsWith("@/")
         ? path.join(web, "src", name.slice(2))
         : path.resolve(path.dirname(file), name);
-      return loadModule(`${base}.ts`);
+      return loadModule(fs.existsSync(base) && fs.statSync(base).isFile() ? base : `${base}.ts`);
     },
   });
   return exports;

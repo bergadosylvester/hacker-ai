@@ -1,0 +1,16 @@
+# Local Windows deployment: preserve Linux volume ownership and share the same
+# task workspace between the engine and runner. Never expose the Docker socket
+# or the model endpoint on the host/LAN.
+services:
+  artex-runner:
+    volumes: !override
+      - ${ARTEX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+      - data:/app/data
+    environment:
+      ARTEX_HOST_WORKSPACE_ROOT: /var/lib/docker/volumes/bombai_data/_data/tasks
+      ARTEX_HOST_AUDIT_ROOT: /var/lib/docker/volumes/bombai_data/_data/egress-audit
+  ollama:
+    gpus: all
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"

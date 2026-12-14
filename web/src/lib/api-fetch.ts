@@ -11,6 +11,7 @@ export function getToken(): string | null {
 // failures apart.
 export class ApiError extends Error {
   status: number;
+  checkpoint?: unknown;
   constructor(message: string, status: number) {
     super(message);
     this.name = "ApiError";

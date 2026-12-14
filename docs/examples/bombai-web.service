@@ -1,0 +1,23 @@
+[Unit]
+Description=BombAI web interface
+After=network-online.target docker.service bombai-analyzer.service
+Wants=network-online.target bombai-analyzer.service
+
+[Service]
+Type=simple
+User=bombai
+Group=bombai
+WorkingDirectory=/opt/bombai/web
+Environment=NODE_ENV=production
+Environment=NEXT_PUBLIC_MOCK=0
+Environment=AUTOPENTEST_API=http://127.0.0.1:8787
+Environment=BOMBAI_ANALYZER_URL=http://127.0.0.1:3190
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3187
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

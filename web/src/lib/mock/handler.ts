@@ -33,6 +33,7 @@ import type {
   TrafficEvidenceRole,
   TrafficEvidenceSnapshot,
 } from "../types";
+import { isBombaiTask, mockBombaiWorkspace } from "./bombai";
 import * as D from "./data";
 
 const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms));
@@ -1203,9 +1204,12 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { tasks: mockTasks.map(publicMockTask), active: mockActiveTask };
   }
   if (path === "/tasks" && m === "POST") {
+    const bombai = isBombaiTask({ description: String(b.description ?? "") });
     let suffix = 1;
     while (mockTasks.some((item) => item.id === `t-new-${suffix}`)) suffix++;
-    const id = `t-new-${suffix}`;
+    let bombaiID = 900000;
+    while (mockTasks.some((item) => item.id === String(bombaiID))) bombaiID++;
+    const id = bombai ? String(bombaiID) : `t-new-${suffix}`;
     const now = new Date();
     const profileIDs = [...((b.llm_profile_ids as number[] | undefined) ?? [])];
     const sourceTaskIDs = [...((b.source_task_ids as string[] | undefined) ?? [])];
@@ -1225,7 +1229,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       category_name: category?.name,
       description: String(b.description ?? "New task"),
       goal: String(b.goal ?? ""),
-      status: "created",
+      status: bombai ? "done" : "created",
       target_gate: requestedTargetGate ?? hasScope,
       target_gate_opt_out: requestedTargetGate === false,
       created_at: now.toISOString(),
@@ -1670,8 +1674,10 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     };
   if (path === "/notify/channels") return { channels: [] };
   if (path === "/notify/deliveries") return { deliveries: [], total: 0, page: 1, page_size: 50 };
-  if (path === "/workspace/list") return D.workspaceList(q.get("path") ?? "");
-  if (path === "/workspace/read") return D.workspaceRead(q.get("path") ?? "");
+  if (path === "/workspace/list")
+    return mockBombaiWorkspace(q.get("path") ?? "", mockTasks, false) ?? D.workspaceList(q.get("path") ?? "");
+  if (path === "/workspace/read")
+    return mockBombaiWorkspace(q.get("path") ?? "", mockTasks, true) ?? D.workspaceRead(q.get("path") ?? "");
 
   // ── stats ──
   if (path === "/stats") {

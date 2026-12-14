@@ -13,6 +13,7 @@ import type { LLMRetryOverride } from "@/lib/types";
 export type ProfileFormat = "anthropic" | "openai" | "openai-responses" | "ollama" | "bedrock-gateway";
 
 export type ProfileForm = {
+  providerPreset?: string;
   name: string;
   format: ProfileFormat;
   /** The "Custom OpenAI-compatible" preset: UI-only, selects the openai format, never stored. */
@@ -96,7 +97,14 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
       // Busy flags are left alone: they belong to requests that may still be in flight.
       return { ...state, form: action.form, keyHint: action.keyHint, models: CLOSED_PICKER };
     case "formFieldChanged":
-      return { ...state, form: { ...state.form, ...action.patch } };
+      return {
+        ...state,
+        form: { ...state.form, ...action.patch },
+        models:
+          "format" in action.patch || "baseUrl" in action.patch || "providerPreset" in action.patch
+            ? CLOSED_PICKER
+            : state.models,
+      };
     case "customHeadersChanged":
       return { ...state, form: { ...state.form, customHeaders: action.customHeaders, clearCustomHeaders: false } };
     case "clearCustomHeadersChanged": {

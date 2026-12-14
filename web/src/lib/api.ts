@@ -9,6 +9,7 @@ import { clearSession } from "@/lib/auth";
 import type { ChatMention } from "@/lib/chat-mentions";
 import { MOCK } from "@/lib/mock/enabled";
 import { mockHandle } from "@/lib/mock/handler";
+import type { PublicSiteAnalysis } from "@/lib/public-site-analysis";
 import { SSEStream } from "@/lib/sse";
 import type {
   ActiveFindingRetest,
@@ -308,6 +309,38 @@ export const api = {
   changePassword: (oldPassword: string, newPassword: string) =>
     post<{ ok: boolean }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
 
+  // This collector is always live, including when unrelated ARTEX screens use mocks.
+  analyzePublicSite: async (
+    url: string,
+    signal?: AbortSignal,
+    sourceHtml?: string,
+    rebuild?: { name: string; brief: string },
+  ): Promise<PublicSiteAnalysis> => {
+    const response = await apiFetch("/bombai/public-analysis", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url,
+        ...(sourceHtml === undefined ? {} : { source_html: sourceHtml }),
+        ...(rebuild ? { reconstruct: true, project_name: rebuild.name, brief: rebuild.brief } : {}),
+        collaboration: !MOCK,
+      }),
+      signal,
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      const error = new ApiError(
+        typeof payload.error === "string"
+          ? payload.error
+          : "Public analyzer unavailable. Start BombAI with npm run dev:bombai and try again.",
+        response.status,
+      );
+      error.checkpoint = payload.checkpoint;
+      throw error;
+    }
+    return response.json() as Promise<PublicSiteAnalysis>;
+  },
+
   // ---- tasks ----
   tasks: (companyId: number | null = null) =>
     get<{ tasks: Task[]; active: string }>(`/tasks${companyId ? `?company=${companyId}` : ""}`).then((r) => ({
@@ -338,7 +371,7 @@ export const api = {
       description: input.description,
       goal: input.goal,
       llm_profile_ids: input.llmProfileIds ?? [],
-      llm_rotate: input.llmRotate ?? false,
+      llm_rotate: input.llmRotate,
       source_task_ids: input.sourceTaskIds ?? [],
       company_ids: input.companyIds ?? [],
       timeout_seconds: input.timeoutSeconds ?? 0,

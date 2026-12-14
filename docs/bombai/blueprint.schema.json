@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:bombai:blueprint:v1",
+  "title": "BombAI blueprint v1",
+  "type": "object",
+  "required": ["schema_version", "task_id", "project_name", "target_url", "summary", "evidence", "sections", "open_questions", "reconstruction_steps"],
+  "properties": {
+    "schema_version": { "const": "bombai.blueprint/v1" },
+    "task_id": { "type": "string", "pattern": "^[1-9][0-9]*$", "maxLength": 20 },
+    "project_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "target_url": { "type": "string", "format": "uri", "pattern": "^https?://", "maxLength": 4096 },
+    "summary": { "$ref": "#/$defs/text" },
+    "evidence": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/evidence" } },
+    "sections": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pages", "components", "workflows", "api", "data", "authentication", "integrations", "deployment"],
+      "properties": {
+        "pages": { "$ref": "#/$defs/claims" }, "components": { "$ref": "#/$defs/claims" },
+        "workflows": { "$ref": "#/$defs/claims" }, "api": { "$ref": "#/$defs/claims" },
+        "data": { "$ref": "#/$defs/claims" }, "authentication": { "$ref": "#/$defs/claims" },
+        "integrations": { "$ref": "#/$defs/claims" }, "deployment": { "$ref": "#/$defs/claims" }
+      }
+    },
+    "open_questions": { "$ref": "#/$defs/strings" },
+    "reconstruction_steps": { "allOf": [{ "$ref": "#/$defs/strings" }], "minItems": 1 },
+    "source_artifacts": { "$ref": "#/$defs/strings" },
+    "collection_status": { "type": "object", "required": ["task_status", "pending_runs"], "properties": { "task_status": { "type": "string" }, "pending_runs": { "type": "integer", "minimum": 0 } } }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+    "id": { "type": "string", "minLength": 1, "maxLength": 180 },
+    "strings": { "type": "array", "maxItems": 300, "items": { "$ref": "#/$defs/text" } },
+    "evidence": {
+      "type": "object", "required": ["id", "kind", "reference", "description"],
+      "properties": { "id": { "$ref": "#/$defs/id" }, "kind": { "enum": ["traffic", "screenshot", "dom", "source", "operator"] }, "reference": { "type": "string", "minLength": 1, "maxLength": 4096 }, "description": { "$ref": "#/$defs/text" } }
+    },
+    "claims": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/claim" } },
+    "claim": {
+      "type": "object", "required": ["id", "title", "specification", "confidence", "evidence_ids", "depends_on", "validation"],
+      "properties": { "id": { "$ref": "#/$defs/id" }, "title": { "type": "string", "minLength": 1, "maxLength": 300 }, "specification": { "$ref": "#/$defs/text" }, "confidence": { "enum": ["observed", "inferred", "unknown"] }, "evidence_ids": { "$ref": "#/$defs/strings" }, "depends_on": { "$ref": "#/$defs/strings" }, "validation": { "$ref": "#/$defs/text" } },
+      "allOf": [{ "if": { "properties": { "confidence": { "const": "observed" } } }, "then": { "properties": { "evidence_ids": { "minItems": 1 } } } }]
+    }
+  },
+  "$comment": "This schema covers worker artifacts and namespaced aggregate exports. Runtime input parsing applies tighter per-file bounds: 120-character IDs, 150 claims per section, 500 total claims, 500 evidence entries and 1 MB text. It also enforces clean target/evidence URLs, task/target ownership, unique IDs, existing references and no self-dependencies. Reported evidence still needs operator verification. Aggregates are bounded to 2,000 claims and evidence entries each."
+}

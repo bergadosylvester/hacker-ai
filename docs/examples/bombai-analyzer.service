@@ -1,0 +1,23 @@
+[Unit]
+Description=BombAI public website analyzer
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bombai
+Group=bombai
+WorkingDirectory=/opt/bombai/web
+Environment=NODE_ENV=production
+Environment=BOMBAI_ANALYZER_PORT=3190
+Environment=BOMBAI_ANALYZER_ORIGINS=http://127.0.0.1:3187,http://localhost:3187
+Environment=BOMBAI_OLLAMA_URL=http://127.0.0.1:11434
+ExecStart=/usr/bin/node scripts/bombai-analyzer-server.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

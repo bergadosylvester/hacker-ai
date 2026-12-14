@@ -1,0 +1,73 @@
+# Optional Ollama sidecar that serves the WhiteRabbitNeo cybersecurity model to
+# the ARTEX/BombAI engine over Ollama's OpenAI-compatible API.
+#
+# Enable by adding this overlay to every compose command:
+#   docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d
+#
+# First run only, pull the model into the persistent volume (several GB):
+#   docker compose -f docker-compose.yml -f docker-compose.ollama.yml \
+#     exec ollama ollama pull WhiteRabbitNeo/WhiteRabbitNeo-V3-7B
+#
+# Then in the UI (System -> LLM) the profile is auto-seeded from the env below;
+# a connection test should report Healthy. See docs/bombai/whiterabbitneo.md.
+#
+# Without this overlay the main compose file is unchanged and no local model is
+# served. The env defaults here only take effect when their .env values are empty.
+services:
+  artex:
+    environment:
+      # ARTEX reaches the sidecar over the shared default bridge network. The
+      # ollama format is keyless; the base URL is normalised to .../v1 internally.
+      ARTEX_LLM_PROVIDER: ${ARTEX_LLM_PROVIDER:-ollama}
+      ARTEX_LLM_MODEL: ${ARTEX_LLM_MODEL:-WhiteRabbitNeo/WhiteRabbitNeo-V3-7B}
+      ARTEX_LLM_BASE_URL: ${ARTEX_LLM_BASE_URL:-http://ollama:11434/v1}
+      # ollama:11434 resolves to a private Docker address, so the model-list fetch
+      # and the connection test refuse it unless it is explicitly allow-listed.
+      ARTEX_LLM_PRIVATE_ENDPOINTS: ${ARTEX_LLM_PRIVATE_ENDPOINTS:-ollama:11434}
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  ollama:
+    # Moveable tag by default: pin a digest or a version in .env for production,
+    # e.g. OLLAMA_IMAGE=ollama/ollama:0.12.6@sha256:<digest>. The project pins its
+    # other images to immutable digests for the same reason.
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    # Attached to the default network: unlike the ghidra sidecar this one needs
+    # outbound internet to pull the model from ollama.com on first use. It is NOT
+    # published to a host port, so only other compose services can reach it.
+    networks:
+      - default
+    volumes:
+      # Persist pulled model weights across container rebuilds.
+      - ollama-models:/root/.ollama
+    environment:
+      # Ollama otherwise defaults the context window to a few thousand tokens,
+      # which truncates the planner/worker transcripts and breaks the agent loop.
+      # WhiteRabbitNeo-V3-7B supports 32K; match it here and in the UI profile.
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-32768}
+      # Keep the model resident between tool turns instead of reloading each call.
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+    # `ollama list` succeeds once the server is up; it needs no extra tools in the
+    # image. It does not require the model to be pulled yet.
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - "no-new-privileges:true"
+    # GPU is strongly recommended. CPU-only works for the 7B model but is slow.
+    # To use an NVIDIA GPU, install the NVIDIA Container Toolkit on the host and
+    # uncomment the block below (and remove this note):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: ["gpu"]
+    restart: unless-stopped
+
+volumes:
+  ollama-models:

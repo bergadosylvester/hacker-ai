@@ -1,5 +1,5 @@
 {
-  "name": "artex-web",
+  "name": "bombai-web",
   "version": "2.2.0",
   "private": true,
   "scripts": {
@@ -29,7 +29,12 @@
     "test:activity-merge": "node --test src/lib/activity-merge.test.mjs",
     "test:chat-mentions": "node --test src/lib/chat-mentions.test.mjs",
     "test:format": "node --test src/lib/format.test.mjs",
-    "test:http-href": "node --test src/lib/http-href.test.mjs"
+    "test:http-href": "node --test src/lib/http-href.test.mjs",
+    "test:bombai": "node --import ./scripts/register-alias.mjs --test src/lib/bombai.test.mjs src/lib/bombai-integration.test.mjs scripts/bombai-public-analysis.test.mjs scripts/bombai-reconstruction.test.mjs scripts/bombai-assistant.test.mjs scripts/bombai-collaboration.test.mjs src/lib/llm-providers.test.mjs",
+    "dev:bombai": "node scripts/bombai-dev.mjs",
+    "start:analyzer": "node scripts/bombai-analyzer-server.mjs",
+    "test:bombai:live": "node --import ./scripts/register-alias.mjs scripts/bombai-live-test.mjs",
+    "test:collaboration": "node --import ./scripts/register-alias.mjs --test scripts/bombai-collaboration.test.mjs src/lib/llm-providers.test.mjs"
   },
   "lint-staged": {
     "*.{js,ts,jsx,tsx}": ["biome check --write --no-errors-on-unmatched"]
@@ -46,6 +51,8 @@
     "lucide-react": "^1.22.0",
     "next": "^16.4.6",
     "next-themes": "^0.4.6",
+    "parse5": "8.1.1",
+    "postcss": "8.5.23",
     "radix-ui": "^1.6.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
@@ -68,7 +75,6 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "husky": "^9.1.7",
     "lint-staged": "^16.4.0",
-    "postcss": "^8.5.16",
     "shadcn": "^4.12.0",
     "tailwindcss": "^4.1.5",
     "ts-node": "^10.9.2",
